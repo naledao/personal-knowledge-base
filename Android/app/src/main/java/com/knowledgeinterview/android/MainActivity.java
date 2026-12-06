@@ -71,6 +71,14 @@ public class MainActivity extends Activity {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setSupportMultipleWindows(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                return ExternalLinkActivity.handleNewWindow(MainActivity.this, isUserGesture, resultMsg);
+            }
+        });
         // 标识内置安卓客户端，使网页导航仅在安卓端显示服务器设置入口。
         settings.setUserAgentString(settings.getUserAgentString() + " KnowledgeInterviewAndroid/1.0");
         settings.setAllowFileAccess(false);
@@ -119,6 +127,10 @@ public class MainActivity extends Activity {
                         if (stylusController != null) stylusController.toggle();
                         return true;
                     }
+                }
+                if (request.isForMainFrame() && request.hasGesture()
+                        && ExternalLinkActivity.open(MainActivity.this, uri)) {
+                    return true;
                 }
                 return !("https".equalsIgnoreCase(uri.getScheme()) && HOST.equalsIgnoreCase(uri.getHost()));
             }

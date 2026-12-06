@@ -37,6 +37,15 @@ const parsedDoc = computed(() => {
   // 知识内容不允许通过 meta refresh、base 标签改变隔离页的导航与资源解析方式。
   parsed.querySelectorAll('base, meta[http-equiv="refresh"]').forEach((node) => node.remove())
 
+  // 外部网页通过独立窗口打开，不替换当前知识正文。
+  parsed.querySelectorAll('a[href], area[href]').forEach((link) => {
+    const href = link.getAttribute('href')?.trim() ?? ''
+    if (/^(https?:\/\/|\/\/)/i.test(href)) {
+      link.setAttribute('target', '_blank')
+      link.setAttribute('rel', 'noopener noreferrer')
+    }
+  })
+
   const headings: TocHeading[] = []
   let seq = 0
   if (props.enableToc) parsed.body.querySelectorAll('h1, h2, h3').forEach((el) => {
@@ -135,7 +144,7 @@ onUnmounted(() => {
       class="answer-frame"
       :srcdoc="srcdoc"
       :style="{ height: `${frameHeight}px` }"
-      sandbox="allow-scripts"
+      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       scrolling="no"
       referrerpolicy="no-referrer"
       :title="frameTitle"
