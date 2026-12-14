@@ -35,20 +35,21 @@ public class MyBatisStudyProfileRepository implements StudyProfileRepository {
     @Override
     @Transactional
     public List<StudyProfile> findAll() {
-        List<StudyProfileRow> rows = mapper.findAll();
-        if (rows.isEmpty()) {
-            seedFromFallback();
-            rows = mapper.findAll();
-        }
-        return rows.stream().map(this::toDomain).toList();
+        return loadAllRowsEnsuringSeed().stream().map(this::toDomain).toList();
     }
 
     @Override
+    @Transactional
     public Optional<StudyProfile> findByCode(String profileCode) {
         if (profileCode == null || profileCode.isBlank()) {
             return Optional.empty();
         }
-        StudyProfileRow row = mapper.findByCode(profileCode.trim());
+        String trimmed = profileCode.trim();
+        StudyProfileRow row = mapper.findByCode(trimmed);
+        if (row == null && mapper.findAll().isEmpty()) {
+            seedFromFallback();
+            row = mapper.findByCode(trimmed);
+        }
         if (row == null) {
             return Optional.empty();
         }
@@ -68,7 +69,7 @@ public class MyBatisStudyProfileRepository implements StudyProfileRepository {
     @Override
     @Transactional
     public StudyProfile save(StudyProfile profile) {
-        List<StudyProfileRow> existingRows = mapper.findAll();
+        List<StudyProfileRow> existingRows = loadAllRowsEnsuringSeed();
         boolean effectiveDefault = profile.isDefault();
         if (effectiveDefault) {
             mapper.clearDefault();
@@ -119,6 +120,16 @@ public class MyBatisStudyProfileRepository implements StudyProfileRepository {
             mapper.findAll().stream().findFirst()
                     .ifPresent(next -> mapper.markDefault(next.getProfileCode()));
         }
+    }
+
+    /** 确保空表时先从配置文件同步兜底画像种子，再返回当前全部行。 */
+    private List<StudyProfileRow> loadAllRowsEnsuringSeed() {
+        List<StudyProfileRow> rows = mapper.findAll();
+        if (rows.isEmpty()) {
+            seedFromFallback();
+            rows = mapper.findAll();
+        }
+        return rows;
     }
 
     private void seedFromFallback() {

@@ -3,6 +3,7 @@ package com.example.backend.knowledge.study.infrastructure.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -11,6 +12,7 @@ import com.example.backend.knowledge.study.domain.model.StudyProfile;
 import com.example.backend.knowledge.study.infrastructure.config.ConfigStudyProfileRepository;
 import com.example.backend.knowledge.study.infrastructure.config.StudyGuidanceProperties;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -20,12 +22,7 @@ class MyBatisStudyProfileRepositoryTests {
     void seedsFallbackProfileWhenDatabaseTableIsEmpty() {
         StudyProfileMapper mapper = mock(StudyProfileMapper.class);
         ConfigStudyProfileRepository fallback = new ConfigStudyProfileRepository(new StudyGuidanceProperties());
-        StudyProfileRow seededRow = new StudyProfileRow();
-        seededRow.setProfileCode("java-fullstack-interview");
-        seededRow.setName("Java 全栈与 AI 工程面试");
-        seededRow.setIsDefault(true);
-        seededRow.setScopeSource("PROFILE");
-        seededRow.setTopicsJson("[\"Redis\",\"MySQL\"]");
+        StudyProfileRow seededRow = buildSeededRow();
         when(mapper.findAll()).thenReturn(List.of(), List.of(seededRow));
 
         MyBatisStudyProfileRepository repo = new MyBatisStudyProfileRepository(mapper, fallback);
@@ -37,10 +34,30 @@ class MyBatisStudyProfileRepositoryTests {
     }
 
     @Test
+    void seedsFallbackProfileWhenFindByCodeOrSetDefaultHitsEmptyTable() {
+        StudyProfileMapper mapper = mock(StudyProfileMapper.class);
+        ConfigStudyProfileRepository fallback = new ConfigStudyProfileRepository(new StudyGuidanceProperties());
+        StudyProfileRow seededRow = buildSeededRow();
+        when(mapper.findByCode("java-fullstack-interview")).thenReturn(null, seededRow, seededRow);
+        when(mapper.findAll()).thenReturn(List.of());
+
+        MyBatisStudyProfileRepository repo = new MyBatisStudyProfileRepository(mapper, fallback);
+        Optional<StudyProfile> found = repo.findByCode("java-fullstack-interview");
+        StudyProfile defaulted = repo.setDefault("java-fullstack-interview");
+
+        verify(mapper, times(1)).upsert(any(StudyProfileRow.class));
+        verify(mapper).clearDefault();
+        verify(mapper).markDefault("java-fullstack-interview");
+        assertThat(found).isPresent();
+        assertThat(defaulted.isDefault()).isTrue();
+    }
+
+    @Test
     void clearsOtherDefaultAndSerializesTopicsOnSave() {
         StudyProfileMapper mapper = mock(StudyProfileMapper.class);
         ConfigStudyProfileRepository fallback = new ConfigStudyProfileRepository(new StudyGuidanceProperties());
-        when(mapper.findAll()).thenReturn(List.of());
+        StudyProfileRow seededRow = buildSeededRow();
+        when(mapper.findAll()).thenReturn(List.of(), List.of(seededRow));
 
         MyBatisStudyProfileRepository repo = new MyBatisStudyProfileRepository(mapper, fallback);
         StudyProfile saved = repo.save(new StudyProfile(
@@ -49,8 +66,20 @@ class MyBatisStudyProfileRepositoryTests {
 
         verify(mapper).clearDefault();
         ArgumentCaptor<StudyProfileRow> captor = ArgumentCaptor.forClass(StudyProfileRow.class);
-        verify(mapper).upsert(captor.capture());
-        assertThat(captor.getValue().getTopicsJson()).contains("数据库", "网络");
+        verify(mapper, times(2)).upsert(captor.capture());
+        assertThat(captor.getAllValues().get(0).getProfileCode()).isEqualTo("java-fullstack-interview");
+        assertThat(captor.getAllValues().get(1).getProfileCode()).isEqualTo("general");
+        assertThat(captor.getAllValues().get(1).getTopicsJson()).contains("数据库", "网络");
         assertThat(saved.scopeSource()).isEqualTo(QuizScopeSource.KB_CATEGORY);
+    }
+
+    private static StudyProfileRow buildSeededRow() {
+        StudyProfileRow seededRow = new StudyProfileRow();
+        seededRow.setProfileCode("java-fullstack-interview");
+        seededRow.setName("Java 全栈与 AI 工程面试");
+        seededRow.setIsDefault(true);
+        seededRow.setScopeSource("PROFILE");
+        seededRow.setTopicsJson("[\"Redis\",\"MySQL\"]");
+        return seededRow;
     }
 }
