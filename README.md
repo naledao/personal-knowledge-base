@@ -165,7 +165,7 @@ cd backend
 
 - **出题引导**：`prepare_quiz_question` 工具 / `quiz_question` 提示词（基于 [出题与自测规范](backend/src/main/resources/prompts/quiz-rules.md)，支持指定方向或由服务端高精度时间戳随机抽选，默认内置学习画像并支持按知识库分类/专题抽选，附带已有条目标题去重参考）。
 - **解答与图解讲解引导**：`get_answer_explain_rules` 工具 / `explain_answer` 提示词（基于 [解答与图解讲解规范](backend/src/main/resources/prompts/explain-rules.md)，按当前激活学习画像注入技术栈偏好与四步通俗图解方法论）。
-- **学习画像查询**：`list_study_profiles` 工具用于查看当前可用学习画像配置。
+- **学习画像管理**：提供 `list_study_profiles`、`get_study_profile`、`save_study_profile`、`set_default_study_profile` 工具（持久化至 `knowledge_study_profile` 表），并支持在 Web 端「学习画像」页面（`/study-profiles`）可视化维护多套大纲与技术栈偏好。
 - **知识整理引导**：`get_knowledge_organize_rules` 工具 / `organize_knowledge` 提示词（共用 [知识整理规范](backend/src/main/resources/prompts/knowledge-organize.md)，包含对话追问逐条拆分规则与浅色 IDE 风格代码卡片规范）。
 
 ## Android 客户端

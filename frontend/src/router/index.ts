@@ -29,6 +29,7 @@ const router = createRouter({
     { path: '/api-key', name: 'api-key', component: () => import('../views/ApiKeyView.vue'), meta: { title: '访问密钥设置' } },
     { path: '/jianguoyun', name: 'jianguoyun-auth', component: () => import('../views/JianguoyunAuthView.vue'), meta: { title: '坚果云认证' } },
     { path: '/database-backup', name: 'database-backup', component: () => import('../views/DatabaseBackupView.vue'), meta: { title: '数据库备份' } },
+    { path: '/study-profiles', name: 'study-profiles', component: () => import('../views/StudyProfilesView.vue'), meta: { title: '学习画像' } },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('../views/NotFoundView.vue'), meta: { title: '页面不存在' } },
   ],
 })

@@ -101,7 +101,7 @@ class McpEndpointIntegrationTests {
                 sessionId,
                 "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}");
         assertThat(toolsResponse.statusCode()).isEqualTo(HttpStatus.OK.value());
-        assertThat(toolsResponse.body()).contains("list_knowledge_categories", "get_knowledge_organize_rules", "prepare_quiz_question", "get_answer_explain_rules", "list_study_profiles");
+        assertThat(toolsResponse.body()).contains("list_knowledge_categories", "get_knowledge_organize_rules", "prepare_quiz_question", "get_answer_explain_rules", "list_study_profiles", "get_study_profile", "save_study_profile", "set_default_study_profile");
 
         HttpResponse<String> promptsResponse = postMcp(
                 mcpUri,

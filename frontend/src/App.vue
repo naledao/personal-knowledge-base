@@ -5,7 +5,7 @@ import { routeNavigationDirection } from './router'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from './utils/searchModeMemory'
 import SearchModeSelect from './components/SearchModeSelect.vue'
 import type { SearchMode } from './api/knowledge'
-import { BookOpenText, House, Compass, Search, KeyRound, Menu, X, RefreshCw, ServerCog, ChevronRight, Bot, PenTool, ArrowDownToLine, Globe, Cloud, Database } from '@lucide/vue'
+import { BookOpenText, House, Compass, Search, KeyRound, Menu, X, RefreshCw, ServerCog, ChevronRight, Bot, PenTool, ArrowDownToLine, Globe, Cloud, Database, SlidersHorizontal } from '@lucide/vue'
 
 /** 全站导航：PC 展示横向导航与快捷搜索，移动端使用可收起菜单。 */
 const route = useRoute()
@@ -40,6 +40,7 @@ const activeSection = computed(() => {
   if (route.name === 'api-key') return 'settings'
   if (route.name === 'jianguoyun-auth') return 'jianguoyun'
   if (route.name === 'database-backup') return 'database-backup'
+  if (route.name === 'study-profiles') return 'study-profiles'
   if (['search', 'category-detail', 'topic-detail', 'question-detail', 'entry-detail'].includes(String(route.name))) return 'explore'
   return ''
 })
@@ -102,6 +103,7 @@ onUnmounted(() => {
           <RouterLink to="/search" :class="{ 'is-active': activeSection === 'explore' }"><Compass :size="17" />探索</RouterLink>
           <RouterLink to="/jianguoyun" :class="{ 'is-active': activeSection === 'jianguoyun' }"><Cloud :size="17" />坚果云</RouterLink>
           <RouterLink to="/database-backup" :class="{ 'is-active': activeSection === 'database-backup' }"><Database :size="17" />数据库备份</RouterLink>
+          <RouterLink to="/study-profiles" :class="{ 'is-active': activeSection === 'study-profiles' }"><SlidersHorizontal :size="17" />学习画像</RouterLink>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/ai" @click="closeMenu"><Bot :size="17" />AI 助手</a>
         </nav>
 
@@ -149,6 +151,7 @@ onUnmounted(() => {
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/stylus" @click="closeMenu"><span class="mobile-nav-label"><PenTool :size="18" />手写笔模式</span><ChevronRight :size="17" aria-hidden="true" /></a>
           <RouterLink to="/jianguoyun" :class="{ 'is-active': activeSection === 'jianguoyun' }" @click="closeMenu"><span class="mobile-nav-label"><Cloud :size="18" />坚果云认证</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>
           <RouterLink to="/database-backup" :class="{ 'is-active': activeSection === 'database-backup' }" @click="closeMenu"><span class="mobile-nav-label"><Database :size="18" />数据库备份</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>
+          <RouterLink to="/study-profiles" :class="{ 'is-active': activeSection === 'study-profiles' }" @click="closeMenu"><span class="mobile-nav-label"><SlidersHorizontal :size="18" />学习画像</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>
           <RouterLink to="/api-key" :class="{ 'is-active': activeSection === 'settings' }" @click="closeMenu"><span class="mobile-nav-label"><KeyRound :size="18" />访问密钥设置</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/backend" @click="closeMenu">服务器设置<span aria-hidden="true">→</span></a>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/proxy" @click="closeMenu">代理设置<span aria-hidden="true">→</span></a>
