@@ -42,13 +42,10 @@ spring:
         protocol: ${MCP_SERVER_PROTOCOL:STATELESS}
         type: ${MCP_SERVER_TYPE:SYNC}
         instructions: >-
-          本个人通用知识库采用领域分类(Category)→知识专题(Topic)→知识条目(Question工具，支持 note/qa/guide/cheatsheet 与 tags)三级结构；分类表示领域，专题组织笔记，具体内容存入条目。
-          整理前请调用 get_knowledge_organize_rules 工具获取完整知识整理规范；支持 MCP Prompts 的客户端也可以通过 organize_knowledge 提示词获取同一份规范。先查询并复用已有分类和主题，避免重复创建。
-          创建知识条目时必须同时传入 1–4 个精准标签（先用 list_knowledge_tags 复用已有标签），不得留空；整理已有条目时发现缺少标签也应补齐。
-          创建或更新知识条目时，题干 questionText、非空摘要 summary 和非空正文 answerText 均应使用完整的浅色主题 HTML 文档，包含 DOCTYPE、html/head/body、内联 CSS 和移动端 viewport；按需使用内联 JavaScript，不使用 Markdown 代码围栏或外部资源。
-          MCP 写入工具会校验新提交的答案格式，不符合要求时请根据错误信息修正后重试；已有答案不强制转换。
-          整理完成并核对后，若本次有写入，调用 backup_database 触发数据库备份（调用后立即返回，备份在服务端后台串行执行，无需重复调用）。
-          AI Agent 负责知识提取与组织；本 MCP 负责校验、CRUD 与按需触发数据库备份。
+          本个人通用知识库采用领域分类(Category)→知识专题(Topic)→知识条目(Question工具，支持 note/qa/guide/cheatsheet 与 tags)三级结构。
+          出题场景：用户索要题目/自测/抽题时，必须先调用 prepare_quiz_question（或使用 quiz_question 提示词），并严格遵守“只输出题目，绝不输出答案、提示或解析”的最高优先级红线。
+          解答场景：用户明确要求回答、解析、讲解原理或展开讨论时，先调用 get_answer_explain_rules（或使用 explain_answer 提示词）获取当前生效的技术栈偏好与通俗图解讲解规范。
+          整理场景：整理前调用 get_knowledge_organize_rules（或 organize_knowledge 提示词）；先复用已有分类/专题/标签（创建条目必填 1–4 个 tags），questionText/summary/answerText 均使用完整浅色主题 HTML（内联 CSS/JS，无外链与代码围栏）。有写入且核对后调用一次 backup_database 触发后台串行备份。
         capabilities:
           tool: ${MCP_TOOL_ENABLED:true}
           resource: ${MCP_RESOURCE_ENABLED:false}
@@ -63,6 +60,74 @@ mcp:
 app:
   update:
     github-token: ${GITHUB_RELEASE_TOKEN:}
+  # 学习与自测画像默认配置（二期可由数据库覆盖）
+  study:
+    profiles:
+      - profile-code: java-fullstack-interview
+        name: Java 全栈与 AI 工程面试
+        default-profile: true
+        scope-source: profile
+        tech-stack-rule: 除非用户另有指定，后端默认仅使用 Java 生态技术栈，前端与工程化默认仅使用 Vue 生态技术栈。
+        explain-style-rule: 优先结合生产故障排查、高并发与一致性权衡及可落地的工程代码展开，采用「直觉类比→核心机制→结构化图解→工程落地」四步讲解节奏。
+        topics:
+          - 操作系统
+          - 后端系统设计和场景
+          - 计算机网络
+          - 设计模式
+          - Docker
+          - Dubbo
+          - ElasticSearch
+          - Git
+          - Hibernate
+          - Java 并发
+          - Java 基础
+          - Java 集合
+          - JVM
+          - JWT
+          - Kafka
+          - Kubernetes
+          - Linux
+          - LoadBalancer
+          - MinIO
+          - MongoDB
+          - MQTT
+          - MyBatis
+          - MySQL
+          - Nacos
+          - Netty
+          - Nginx
+          - OAuth2
+          - OpenFeign
+          - PostgreSQL
+          - Quartz
+          - RabbitMQ
+          - Redis
+          - Seata
+          - Sentinel
+          - SkyWalking
+          - Spring Cloud Gateway
+          - Spring Cloud Stream
+          - Spring Security
+          - Spring 和 Spring Boot
+          - Spring AI
+          - LangChain4j
+          - LangGraph4j
+          - AI Agent 基础
+          - Prompt 工程和结构化输出
+          - Function Calling 和工具调用
+          - MCP
+          - RAG
+          - 向量检索和向量数据库
+          - Agent 记忆和上下文管理
+          - Agent 工作流和多 Agent 编排
+          - Agent 可靠性和任务恢复
+          - Agent 安全和权限控制
+          - Agent 可观测性和评测
+          - Agent 性能和成本优化
+          - 全栈开发规范
+          - 算法
+          - SQL 语句
+          - 前端与工程化（Vue 生态）
 
 # 坚果云 WebDAV 认证与传输配置；可选加密密钥通过环境变量注入
 jianguoyun:

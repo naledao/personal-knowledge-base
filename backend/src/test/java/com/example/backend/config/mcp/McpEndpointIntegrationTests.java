@@ -101,7 +101,7 @@ class McpEndpointIntegrationTests {
                 sessionId,
                 "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}");
         assertThat(toolsResponse.statusCode()).isEqualTo(HttpStatus.OK.value());
-        assertThat(toolsResponse.body()).contains("list_knowledge_categories", "get_knowledge_organize_rules");
+        assertThat(toolsResponse.body()).contains("list_knowledge_categories", "get_knowledge_organize_rules", "prepare_quiz_question", "get_answer_explain_rules", "list_study_profiles");
 
         HttpResponse<String> promptsResponse = postMcp(
                 mcpUri,
@@ -109,7 +109,7 @@ class McpEndpointIntegrationTests {
                 sessionId,
                 "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"prompts/list\",\"params\":{}}");
         assertThat(promptsResponse.statusCode()).isEqualTo(HttpStatus.OK.value());
-        assertThat(promptsResponse.body()).contains("organize_knowledge");
+        assertThat(promptsResponse.body()).contains("organize_knowledge", "quiz_question", "explain_answer");
 
         // 两种协议下均校验工具调用与标准提示词调用，确保兼容仅支持 Tools 的客户端。
         HttpResponse<String> rulesResponse = postMcp(mcpUri, authHeader, sessionId,
@@ -125,6 +125,41 @@ class McpEndpointIntegrationTests {
                 """);
         assertThat(promptResult.statusCode()).isEqualTo(HttpStatus.OK.value());
         assertThat(promptResult.body()).contains("knowledge-mcp 个人通用知识库整理规范", "questionText", "answerText", "summary");
+
+        HttpResponse<String> quizToolResult = postMcp(mcpUri, authHeader, sessionId,
+                """
+                {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"prepare_quiz_question","arguments":{"topic":"Redis","includeExistingHints":false}}}
+                """);
+        assertThat(quizToolResult.statusCode()).isEqualTo(HttpStatus.OK.value());
+        assertThat(quizToolResult.body()).contains("Redis", "只输出题目本身", "绝不输出任何答案");
+
+        HttpResponse<String> explainToolResult = postMcp(mcpUri, authHeader, sessionId,
+                """
+                {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_answer_explain_rules","arguments":{}}}
+                """);
+        assertThat(explainToolResult.statusCode()).isEqualTo(HttpStatus.OK.value());
+        assertThat(explainToolResult.body()).contains("java-fullstack-interview", "Java 生态", "直觉类比");
+
+        HttpResponse<String> profilesToolResult = postMcp(mcpUri, authHeader, sessionId,
+                """
+                {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"list_study_profiles","arguments":{}}}
+                """);
+        assertThat(profilesToolResult.statusCode()).isEqualTo(HttpStatus.OK.value());
+        assertThat(profilesToolResult.body()).contains("java-fullstack-interview");
+
+        HttpResponse<String> quizPromptResult = postMcp(mcpUri, authHeader, sessionId,
+                """
+                {"jsonrpc":"2.0","id":9,"method":"prompts/get","params":{"name":"quiz_question","arguments":{"topic":"MySQL"}}}
+                """);
+        assertThat(quizPromptResult.statusCode()).isEqualTo(HttpStatus.OK.value());
+        assertThat(quizPromptResult.body()).contains("MySQL", "只输出题目本身");
+
+        HttpResponse<String> explainPromptResult = postMcp(mcpUri, authHeader, sessionId,
+                """
+                {"jsonrpc":"2.0","id":10,"method":"prompts/get","params":{"name":"explain_answer","arguments":{}}}
+                """);
+        assertThat(explainPromptResult.statusCode()).isEqualTo(HttpStatus.OK.value());
+        assertThat(explainPromptResult.body()).contains("java-fullstack-interview", "直觉类比");
     }
 
     private static HttpResponse<String> postMcp(URI mcpUri, String authHeader, String sessionId, String body)

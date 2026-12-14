@@ -1,0 +1,265 @@
+package com.example.backend.knowledge.study.application;
+
+import com.example.backend.knowledge.category.domain.model.KnowledgeCategory;
+import com.example.backend.knowledge.category.domain.repository.KnowledgeCategoryRepository;
+import com.example.backend.knowledge.search.application.KnowledgeSearchResult;
+import com.example.backend.knowledge.search.application.KnowledgeSearchService;
+import com.example.backend.knowledge.study.domain.model.QuizPreparation;
+import com.example.backend.knowledge.study.domain.model.QuizScopeSource;
+import com.example.backend.knowledge.study.domain.model.StudyProfile;
+import com.example.backend.knowledge.study.domain.repository.StudyProfileRepository;
+import com.example.backend.knowledge.study.domain.service.QuizScopeDrawDomainService;
+import com.example.backend.knowledge.topic.domain.model.KnowledgeTopic;
+import com.example.backend.knowledge.topic.domain.repository.KnowledgeTopicRepository;
+import java.util.List;
+import java.util.regex.Pattern;
+import org.springframework.stereotype.Service;
+
+/**
+ * 学习与出题引导应用服务：负责编排学习画像解析、服务端随机抽选、已有条目去重提示以及规则模板渲染。
+ */
+@Service
+public class StudyGuidanceApplicationService {
+    private static final int MAX_EXISTING_HINTS = 6;
+    private static final int MAX_TITLE_PREVIEW_LENGTH = 80;
+    private static final int MAX_SCOPE_PREVIEW_ITEMS = 15;
+    private static final Pattern STYLE_OR_SCRIPT_PATTERN = Pattern.compile("(?is)<(style|script)[^>]*>.*?</\\1>");
+    private static final Pattern HTML_TAG_PATTERN = Pattern.compile("<[^>]+>");
+    private static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s+");
+
+    private final StudyProfileRepository profileRepository;
+    private final QuizScopeDrawDomainService drawDomainService;
+    private final StudyPromptTemplateLoader templateLoader;
+    private final KnowledgeCategoryRepository categoryRepository;
+    private final KnowledgeTopicRepository topicRepository;
+    private final KnowledgeSearchService searchService;
+
+    public StudyGuidanceApplicationService(
+            StudyProfileRepository profileRepository,
+            QuizScopeDrawDomainService drawDomainService,
+            StudyPromptTemplateLoader templateLoader,
+            KnowledgeCategoryRepository categoryRepository,
+            KnowledgeTopicRepository topicRepository,
+            KnowledgeSearchService searchService) {
+        this.profileRepository = profileRepository;
+        this.drawDomainService = drawDomainService;
+        this.templateLoader = templateLoader;
+        this.categoryRepository = categoryRepository;
+        this.topicRepository = topicRepository;
+        this.searchService = searchService;
+    }
+
+    /** 面向 MCP 查询工具的学习画像摘要视图。 */
+    public record StudyProfileSummary(
+            String profileCode,
+            String name,
+            boolean isDefault,
+            String scopeSource,
+            String techStackRule,
+            int topicCount,
+            List<String> topicsPreview) {
+    }
+
+    /**
+     * 准备单次出题引导文本：确定画像与方向，必要时查询已有条目去重提示，并拼接出题红线。
+     */
+    public String prepareQuizGuidance(String topic, String profileCode, String scopeSource, Boolean includeExistingHints) {
+        QuizPreparation preparation = prepareQuiz(topic, profileCode, scopeSource, includeExistingHints);
+        return renderQuizGuidance(preparation);
+    }
+
+    /**
+     * 执行出题方向抽选与去重查询，返回结构化准备结果。
+     */
+    public QuizPreparation prepareQuiz(String topic, String profileCode, String scopeSource, Boolean includeExistingHints) {
+        StudyProfile profile = resolveProfile(profileCode);
+        QuizScopeSource effectiveSource = (scopeSource == null || scopeSource.isBlank())
+                ? profile.scopeSource()
+                : QuizScopeSource.fromValue(scopeSource);
+
+        boolean userSpecified = topic != null && !topic.isBlank();
+        String selectedTopic;
+        int candidateCount;
+        if (userSpecified) {
+            selectedTopic = topic.trim();
+            candidateCount = 1;
+        } else {
+            List<String> candidates = resolveCandidates(profile, effectiveSource);
+            QuizScopeDrawDomainService.DrawResult drawResult = drawDomainService.draw(candidates);
+            selectedTopic = drawResult.selectedTopic();
+            candidateCount = drawResult.candidateCount();
+        }
+
+        boolean shouldQueryHints = includeExistingHints == null || includeExistingHints;
+        List<String> existingTitles = shouldQueryHints ? findExistingTitleHints(selectedTopic) : List.of();
+        return new QuizPreparation(
+                profile.profileCode(),
+                profile.name(),
+                effectiveSource,
+                selectedTopic,
+                userSpecified,
+                candidateCount,
+                existingTitles);
+    }
+
+    /**
+     * 获取并渲染当前学习画像对应的解答与通俗图解讲解规范。
+     */
+    public String getAnswerExplainRules(String profileCode) {
+        StudyProfile profile = resolveProfile(profileCode);
+        String techStack = profile.techStackRule().isEmpty()
+                ? "未限定特定技术栈，请结合题目或场景选择最合适的主流技术方案。"
+                : profile.techStackRule();
+        String explainStyle = profile.explainStyleRule().isEmpty()
+                ? "按标准「直觉类比→核心机制→结构化图解→工程落地」四步展开。"
+                : profile.explainStyleRule();
+        String scopeSummary = buildScopeSummary(profile);
+
+        return templateLoader.explainRulesTemplate()
+                .replace("{{profileName}}", profile.name())
+                .replace("{{profileCode}}", profile.profileCode())
+                .replace("{{techStackRule}}", techStack)
+                .replace("{{explainStyleRule}}", explainStyle)
+                .replace("{{scopeSummary}}", scopeSummary);
+    }
+
+    /**
+     * 查询全部可用学习画像摘要列表。
+     */
+    public List<StudyProfileSummary> listStudyProfiles() {
+        return profileRepository.findAll().stream()
+                .map(profile -> new StudyProfileSummary(
+                        profile.profileCode(),
+                        profile.name(),
+                        profile.isDefault(),
+                        profile.scopeSource().code(),
+                        profile.techStackRule(),
+                        profile.topics().size(),
+                        profile.topics().stream().limit(10).toList()))
+                .toList();
+    }
+
+    private StudyProfile resolveProfile(String profileCode) {
+        if (profileCode == null || profileCode.isBlank()) {
+            return profileRepository.findDefault();
+        }
+        return profileRepository.findByCode(profileCode)
+                .orElseThrow(() -> new IllegalArgumentException("未找到学习画像: " + profileCode.trim()));
+    }
+
+    private List<String> resolveCandidates(StudyProfile profile, QuizScopeSource source) {
+        return switch (source) {
+            case PROFILE -> {
+                if (profile.topics().isEmpty()) {
+                    throw new IllegalStateException("学习画像 " + profile.profileCode() + " 未配置出题范围条目");
+                }
+                yield profile.topics();
+            }
+            case KB_CATEGORY -> {
+                List<String> names = categoryRepository.findAll().stream()
+                        .map(KnowledgeCategory::name)
+                        .toList();
+                if (names.isEmpty()) {
+                    throw new IllegalStateException("知识库当前暂无可用分类，无法按 kb_category 模式抽题");
+                }
+                yield names;
+            }
+            case KB_TOPIC -> {
+                List<String> titles = topicRepository.findAll().stream()
+                        .map(KnowledgeTopic::title)
+                        .toList();
+                if (titles.isEmpty()) {
+                    throw new IllegalStateException("知识库当前暂无可用专题，无法按 kb_topic 模式抽题");
+                }
+                yield titles;
+            }
+        };
+    }
+
+    private List<String> findExistingTitleHints(String selectedTopic) {
+        if (searchService == null || selectedTopic == null || selectedTopic.isBlank()) {
+            return List.of();
+        }
+        String keyword = selectedTopic.trim();
+        if (keyword.length() > KnowledgeSearchService.MAX_KEYWORD_LENGTH) {
+            keyword = keyword.substring(0, KnowledgeSearchService.MAX_KEYWORD_LENGTH).trim();
+        }
+        if (keyword.isEmpty()) {
+            return List.of();
+        }
+        try {
+            KnowledgeSearchResult result = searchService.search(keyword, "question", 1, MAX_EXISTING_HINTS);
+            if (result == null || result.items() == null || result.items().isEmpty()) {
+                return List.of();
+            }
+            return result.items().stream()
+                    .map(KnowledgeSearchResult.Hit::title)
+                    .map(this::toPlainTitlePreview)
+                    .filter(title -> !title.isEmpty())
+                    .distinct()
+                    .limit(MAX_EXISTING_HINTS)
+                    .toList();
+        } catch (RuntimeException ex) {
+            // 去重提示仅作参考，搜索异常时不影响主流程出题
+            return List.of();
+        }
+    }
+
+    private String toPlainTitlePreview(String rawTitle) {
+        if (rawTitle == null || rawTitle.isBlank()) {
+            return "";
+        }
+        String cleaned = STYLE_OR_SCRIPT_PATTERN.matcher(rawTitle).replaceAll(" ");
+        cleaned = HTML_TAG_PATTERN.matcher(cleaned).replaceAll(" ");
+        cleaned = WHITESPACE_PATTERN.matcher(cleaned).replaceAll(" ").trim();
+        if (cleaned.length() > MAX_TITLE_PREVIEW_LENGTH) {
+            return cleaned.substring(0, MAX_TITLE_PREVIEW_LENGTH) + "...";
+        }
+        return cleaned;
+    }
+
+    private String buildScopeSummary(StudyProfile profile) {
+        if (profile.scopeSource() == QuizScopeSource.KB_CATEGORY) {
+            return "优先使用知识库现有分类体系内的技术栈。";
+        }
+        if (profile.scopeSource() == QuizScopeSource.KB_TOPIC) {
+            return "优先使用知识库现有专题体系内的技术栈。";
+        }
+        List<String> topics = profile.topics();
+        if (topics.isEmpty()) {
+            return "当前画像未限定固定大纲，按具体场景选择主流方案。";
+        }
+        String preview = String.join("、", topics.stream().limit(MAX_SCOPE_PREVIEW_ITEMS).toList());
+        if (topics.size() > MAX_SCOPE_PREVIEW_ITEMS) {
+            return preview + " 等共 " + topics.size() + " 项方向";
+        }
+        return preview + "（共 " + topics.size() + " 项）";
+    }
+
+    private String renderQuizGuidance(QuizPreparation preparation) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("## 本次出题锁定参数\n\n");
+        sb.append("- **生效学习画像**：").append(preparation.profileName())
+                .append("（`").append(preparation.profileCode()).append("`）\n");
+        sb.append("- **本次锁定方向**：**").append(preparation.selectedTopic()).append("**");
+        if (preparation.userSpecified()) {
+            sb.append("（用户指定方向）\n");
+        } else {
+            sb.append("（服务端高精度时间戳随机抽选，范围来源 `").append(preparation.scopeSource().code())
+                    .append("`，候选总数 ").append(preparation.candidateCount()).append(" 项）\n");
+        }
+
+        if (!preparation.existingTitles().isEmpty()) {
+            sb.append("\n### 知识库已有相关条目标题（去重参考，请避开完全重复的题）\n\n");
+            for (String title : preparation.existingTitles()) {
+                sb.append("- ").append(title).append("\n");
+            }
+        }
+
+        sb.append("\n").append(templateLoader.quizRulesTemplate()).append("\n");
+        sb.append("---\n");
+        sb.append("**执行确认**：本次仅围绕「").append(preparation.selectedTopic())
+                .append("」出一道具体、可作答的题；严格按固定格式输出题目，**绝不输出任何答案、解析或提示**。");
+        return sb.toString();
+    }
+}
