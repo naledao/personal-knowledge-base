@@ -8,5 +8,5 @@ public interface McpSetupRepository {
 
     boolean saveDraft(long expectedRevision, String draftJson);
 
-    boolean complete(long expectedRevision, String requestId);
+    boolean complete(long expectedRevision, String requestId, String answerSkillCode);
 }

@@ -1,0 +1,18 @@
+[
+  {
+    "code": "eli5",
+    "name": "ELI5（大图少字）",
+    "description": "Anthropic 社区 ELI5，面向零基础读者的 HTML 图解。",
+    "resource": "answer-skills/eli5/SKILL.md",
+    "source": "https://github.com/anthropics/claude-plugins-community/blob/0e5d6c4c598f7e2d8d8086874e07964b1c49fde8/eli5/skills/eli5/SKILL.md",
+    "frontMatter": true
+  },
+  {
+    "code": "structured",
+    "name": "结构化讲解（原四步模板）",
+    "description": "使用类比、机制、图解与工程落地逐步解释。",
+    "resource": "answer-skills/structured.md",
+    "source": null,
+    "frontMatter": false
+  }
+]

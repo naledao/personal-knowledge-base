@@ -54,7 +54,7 @@ class McpEndpointIntegrationTests {
         @Test
         void handshakeAndGetMethodNotAllowedSucceedWithoutBlocking() throws Exception {
             jdbc.update("UPDATE knowledge_mcp_setup SET revision=0, active_revision=NULL, draft_json=NULL, "
-                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL");
+                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL, answer_skill_code='eli5'");
             verifyMcpHandshake(port, apiKey, false);
         }
     }
@@ -65,7 +65,7 @@ class McpEndpointIntegrationTests {
         @Test
         void handshakeAndGetMethodNotAllowedSucceedWithoutBlocking() throws Exception {
             jdbc.update("UPDATE knowledge_mcp_setup SET revision=0, active_revision=NULL, draft_json=NULL, "
-                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL");
+                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL, answer_skill_code='eli5'");
             verifyMcpHandshake(port, apiKey, true);
         }
     }
@@ -161,7 +161,8 @@ class McpEndpointIntegrationTests {
 
         JsonNode status = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_status", "{}"));
         assertThat(status.path("status").asText()).isEqualTo("NOT_STARTED");
-        assertThat(status.path("fields").size()).isEqualTo(6);
+        assertThat(status.path("fields").size()).isEqualTo(7);
+        assertThat(status.path("availableAnswerSkills").toString()).contains("eli5", "structured");
         JsonNode draft = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_save_step",
                 """
                 {"expectedRevision":0,"field":"profileCode","operation":"use_current"}
@@ -180,6 +181,12 @@ class McpEndpointIntegrationTests {
         assertThat(completed.path("setupCompleted").asBoolean()).isTrue();
         assertThat(payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_finish", finish)))
                 .isEqualTo(completed);
+
+        JsonNode initialSkill = payload(tool(mcpUri, authHeader, sessionId, "get_answer_skill", "{}"));
+        assertThat(initialSkill.path("skill").path("code").asText()).isEqualTo("eli5");
+        assertThat(initialSkill.path("original").asText()).contains("name: eli5", "HTML artifact");
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString()).contains("HTML artifact");
+        assertThat(tool(mcpUri, authHeader, sessionId, "list_answer_skills", "{}").toString()).contains("eli5", "structured");
 
         JsonNode edited = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_save_step",
                 """
@@ -273,6 +280,40 @@ class McpEndpointIntegrationTests {
         JsonNode resumable = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_status", "{}"));
         assertThat(resumable.path("hasDraft").asBoolean()).isTrue();
         assertThat(resumable.path("revision").asLong()).isEqualTo(revision + 3);
+
+        // 取消用于回滚测试的草稿，再单独修改全局 Skill。
+        JsonNode cleared = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_cancel_draft",
+                """
+                {"expectedRevision":%d}
+                """.formatted(resumable.path("revision").asLong())));
+        long skillBase = cleared.path("revision").asLong();
+        assertThat(tool(mcpUri, authHeader, freshSession, "mcp_setup_save_step",
+                """
+                {"expectedRevision":%d,"field":"answerSkill","operation":"set","value":"not-registered"}
+                """.formatted(skillBase)).toString()).contains("SETUP_INVALID");
+        JsonNode skillDraft = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_save_step",
+                """
+                {"expectedRevision":%d,"field":"answerSkill","operation":"set","value":"structured"}
+                """.formatted(skillBase)));
+        assertThat(skillDraft.path("fields").toString()).contains("answerSkill", "structured");
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString())
+                .contains("HTML artifact");
+        payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_finish",
+                """
+                {"expectedRevision":%d,"requestId":"confirm-skill"}
+                """.formatted(skillDraft.path("revision").asLong())));
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString())
+                .contains("四步", "PATCH_ONLY_EXPLAIN_STYLE").doesNotContain("HTML artifact");
+        assertThat(payload(tool(mcpUri, authHeader, freshSession, "get_answer_skill", "{}"))
+                .path("skill").path("code").asText()).isEqualTo("structured");
+        assertThat(payload(tool(mcpUri, authHeader, freshSession, "get_answer_skill",
+                """
+                {"skillCode":"eli5"}
+                """)).path("skill").path("code").asText()).isEqualTo("eli5");
+        assertThat(json(postMcp(mcpUri, authHeader, freshSession,
+                """
+                {"jsonrpc":"2.0","id":67,"method":"prompts/get","params":{"name":"explain_answer","arguments":{}}}
+                """)).path("result").toString()).contains("四步", "PATCH_ONLY_EXPLAIN_STYLE");
 
         // 两种协议下均校验工具调用与标准提示词调用，确保兼容仅支持 Tools 的客户端。
         HttpResponse<String> rulesResponse = postMcp(mcpUri, authHeader, sessionId,

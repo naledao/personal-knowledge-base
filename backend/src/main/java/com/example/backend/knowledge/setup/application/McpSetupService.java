@@ -3,6 +3,7 @@ package com.example.backend.knowledge.setup.application;
 import com.example.backend.knowledge.setup.domain.McpSetupException;
 import com.example.backend.knowledge.setup.domain.McpSetupRepository;
 import com.example.backend.knowledge.setup.domain.McpSetupState;
+import com.example.backend.knowledge.study.application.StudyAnswerSkills;
 import com.example.backend.knowledge.study.application.StudyProfileManagementService;
 import com.example.backend.knowledge.study.application.StudyProfileManagementService.SaveStudyProfileCommand;
 import com.example.backend.knowledge.study.application.StudyProfileManagementService.StudyProfileDetail;
@@ -25,13 +26,17 @@ public class McpSetupService {
     private final McpSetupRepository repository;
     private final StudyProfileManagementService profiles;
 
-    public McpSetupService(McpSetupRepository repository, StudyProfileManagementService profiles) {
+    private final StudyAnswerSkills answerSkills;
+
+    public McpSetupService(McpSetupRepository repository, StudyProfileManagementService profiles,
+            StudyAnswerSkills answerSkills) {
         this.repository = repository;
         this.profiles = profiles;
+        this.answerSkills = answerSkills;
     }
 
     public record Draft(long baseRevision, StudyProfileDetail defaultBaseline, StudyProfileDetail targetBaseline,
-            StudyProfileDetail candidate) { }
+            StudyProfileDetail candidate, String answerSkillCode) { }
 
     public record Field(String id, String title, String description, boolean required,
             List<String> allowedValues, Object currentValue, Object proposedValue, String state) { }
@@ -40,7 +45,7 @@ public class McpSetupService {
 
     public record SetupView(String status, boolean setupCompleted, int schemaVersion, long revision, Long activeRevision,
             boolean hasDraft, List<Field> fields, List<String> missingFields,
-            List<ProfileOption> availableProfiles) { }
+            List<ProfileOption> availableProfiles, List<StudyAnswerSkills.Summary> availableAnswerSkills) { }
 
     public record FinishResult(String status, boolean setupCompleted, long activeRevision) { }
 
@@ -58,19 +63,30 @@ public class McpSetupService {
         StudyProfileDetail current = currentDefault(available);
         Draft draft = readDraft(state);
         if (draft == null) {
-            draft = new Draft(baseRevision(state), current, current, current);
+            draft = new Draft(baseRevision(state), current, current, current, answerSkills.effectiveCode(state.answerSkillCode()));
         }
         if (field == null || operation == null) {
             throw invalid("必须指定字段和操作");
         }
-        for (Field setting : fields(current, draft.candidate())) {
+        String activeSkill = answerSkills.effectiveCode(state.answerSkillCode());
+        String selectedSkill = draft.answerSkillCode() == null ? activeSkill : draft.answerSkillCode();
+        for (Field setting : fields(current, draft.candidate(), activeSkill, selectedSkill)) {
             if (setting.id().equals(field) && setting.required() && ("skip".equals(operation) || "clear".equals(operation))) {
                 throw invalid(field + " 为必填项");
             }
         }
         StudyProfileDetail candidate = draft.candidate();
         StudyProfileDetail baseline = draft.targetBaseline();
-        if ("profileCode".equals(field)) {
+        if ("answerSkill".equals(field)) {
+            selectedSkill = switch (operation) {
+                case "set" -> required(value, field);
+                case "use_current" -> activeSkill;
+                default -> throw invalid("默认解答 Skill 只能选择目录中的一项或沿用当前值");
+            };
+            if (!answerSkills.contains(selectedSkill)) {
+                throw invalid("未知解答 Skill：" + selectedSkill);
+            }
+        } else if ("profileCode".equals(field)) {
             switch (operation) {
                 case "use_current" -> {
                     candidate = current;
@@ -91,7 +107,7 @@ public class McpSetupService {
             candidate = patch(candidate, baseline, field, operation, value, topics);
             validate(candidate, true);
         }
-        Draft updated = new Draft(draft.baseRevision(), draft.defaultBaseline(), baseline, candidate);
+        Draft updated = new Draft(draft.baseRevision(), draft.defaultBaseline(), baseline, candidate, selectedSkill);
         if (!repository.saveDraft(expectedRevision, writeDraft(updated))) {
             throw conflict();
         }
@@ -124,6 +140,11 @@ public class McpSetupService {
         if (!missing.isEmpty()) {
             throw invalid("请补全字段：" + String.join(", ", missing));
         }
+        String selectedSkill = draft.answerSkillCode() == null
+                ? answerSkills.effectiveCode(state.answerSkillCode()) : draft.answerSkillCode();
+        if (!answerSkills.contains(selectedSkill)) {
+            throw invalid("待提交的解答 Skill 不再可用，请重新选择");
+        }
         StudyProfile normalized = validate(candidate, false);
         profiles.lockProfilesForSetup();
         List<StudyProfileDetail> latest = profiles.listDetails();
@@ -140,7 +161,7 @@ public class McpSetupService {
         } else if (!target.isDefault()) {
             profiles.setDefault(normalized.profileCode());
         }
-        if (!repository.complete(expectedRevision, key)) {
+        if (!repository.complete(expectedRevision, key, selectedSkill)) {
             throw conflict();
         }
         return new FinishResult("COMPLETED", true, expectedRevision + 1);
@@ -188,24 +209,29 @@ public class McpSetupService {
         return available.stream().filter(p -> p.profileCode().equalsIgnoreCase(code)).findFirst().orElse(null);
     }
 
-    private static SetupView view(McpSetupState state, Draft draft, List<StudyProfileDetail> available) {
+    private SetupView view(McpSetupState state, Draft draft, List<StudyProfileDetail> available) {
         StudyProfileDetail current = currentDefault(available);
         StudyProfileDetail proposed = draft == null ? current : draft.candidate();
+        String activeSkill = answerSkills.effectiveCode(state.answerSkillCode());
+        String proposedSkill = draft == null || draft.answerSkillCode() == null ? activeSkill : draft.answerSkillCode();
         return new SetupView(state.status(), state.completed(), state.schemaVersion(), state.revision(), state.activeRevision(),
-                draft != null, fields(current, proposed), missing(proposed), available.stream()
+                draft != null, fields(current, proposed, activeSkill, proposedSkill), missing(proposed), available.stream()
                         .map(profile -> new ProfileOption(profile.profileCode(), profile.name(), profile.isDefault(),
                                 profile.scopeSource(), profile.topics().size()))
-                        .toList());
+                        .toList(), answerSkills.list());
     }
 
-    private static List<Field> fields(StudyProfileDetail current, StudyProfileDetail proposed) {
+    private List<Field> fields(StudyProfileDetail current, StudyProfileDetail proposed,
+            String activeSkill, String proposedSkill) {
         return List.of(
                 field("profileCode", "默认学习画像", "选择已有画像、沿用默认画像或指定新标识", true, List.of(), current.profileCode(), proposed.profileCode()),
                 field("name", "画像名称", "新建画像时需要提供显示名称", true, List.of(), current.name(), proposed.name()),
                 field("scopeSource", "出题范围来源", "自定义大纲、知识库分类或专题", true, List.of("profile", "kb_category", "kb_topic"), current.scopeSource(), proposed.scopeSource()),
                 field("topics", "自定义大纲", "按自定义大纲出题时至少需要一项；切换范围来源不会清空大纲", "profile".equals(proposed.scopeSource()), List.of(), current.topics(), proposed.topics()),
                 field("techStackRule", "技术栈偏好", "可沿用、修改或清空", false, List.of(), current.techStackRule(), proposed.techStackRule()),
-                field("explainStyleRule", "讲解风格", "可沿用、修改或清空；解答工具会读取生效画像", false, List.of(), current.explainStyleRule(), proposed.explainStyleRule()));
+                field("explainStyleRule", "讲解风格", "可沿用、修改或清空；解答工具会读取生效画像", false, List.of(), current.explainStyleRule(), proposed.explainStyleRule()),
+                field("answerSkill", "默认解答 Skill", "适用于所有接入的 Agent；可以切换，不影响画像设置", true,
+                        answerSkills.list().stream().map(StudyAnswerSkills.Summary::code).toList(), activeSkill, proposedSkill));
     }
 
     private static Field field(String id, String title, String description, boolean required,

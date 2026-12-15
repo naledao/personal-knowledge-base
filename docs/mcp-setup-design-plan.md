@@ -24,6 +24,7 @@
 | 4 | 自定义大纲（topics） | 使用 profile 时要求至少一条有效主题；其他来源可跳过，保留旧大纲。首版建议沿用 StudyProfile 的去重、去空和保序规则。 |
 | 5 | 技术栈偏好（techStackRule） | 可沿用、修改或清空。 |
 | 6 | 讲解风格（explainStyleRule） | 可沿用、修改或清空。 |
+| 7 | 默认解答 Skill（answerSkill） | 必填但可沿用。初始为 Anthropic 社区 ELI5，可切换到原四步结构化讲解；只影响回答、解析和讲解，不影响出题。 |
 
 isDefault 不单独提问：完成时把所选画像设为默认画像，并在最终汇总中明确这项效果。不新增分类、专题或备份开关。分类或专题暂为空可提醒用户，避免因首次安装无内容而卡死；日常出题沿用现有业务校验。
 
@@ -91,7 +92,13 @@ isDefault 不单独提问：完成时把所选画像设为默认画像，并在�
 
 补充日常画像验收：在真实 MCP 客户端通过对话创建非默认画像、查看默认画像、只修改讲解风格、切换默认画像；核对实际持久化结果，确认未涉及字段保留、未明确设为默认时不替换、重名时不猜测，且上述操作都不会把已完成状态改回未完成。
 
-## 8. 实现与验证记录
+## 8. 默认解答 Skill
+
+V11 为已有实例补上默认选项 ELI5，不重置首次完成状态、画像或草稿。设置目录通过 answerSkill 字段展示可选项；新的选择仍须经 mcp_setup_save_step 和 mcp_setup_finish，提交前仍使用旧 Skill。各 Agent 下次调用 get_answer_explain_rules 或 explain_answer，会得到本实例当前生效的 Skill 指引和学习画像。客户端也可用 list_answer_skills 和 get_answer_skill 读取目录、来源及原文；不要求客户端支持 /eli5，服务端无法替客户端保证提示执行。
+
+上游 ELI5 的 SKILL.md 固定版本内置于后端，保留许可证；运行时不联网下载或执行插件代码。原四步讲解作为另一可选项保留。后续增加 Skill 时，添加经过审阅的文本资源并登记到 answer-skills/catalog.json，不用改设置表的结构。
+
+## 9. 实现与验证记录
 
 实现新增 Flyway V10 与独立设置状态、四个对话设置工具、可读写工具和三种业务提示词的门禁。日常局部修改使用 get_study_profile_for_edit / patch_study_profile，只更新指定字段并检查版本；现有全量画像管理工具及 Web 接口继续保留。确认后 get_answer_explain_rules 与 explain_answer 读取生效画像，草稿中的讲解风格不会提前生效。
 

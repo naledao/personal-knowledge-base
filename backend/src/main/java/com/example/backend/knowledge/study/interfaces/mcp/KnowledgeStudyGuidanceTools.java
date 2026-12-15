@@ -64,6 +64,17 @@ public class KnowledgeStudyGuidanceTools {
                 .build();
     }
 
+    @McpTool(name = "list_answer_skills", description = "列出知识库后端已经集成的解答 Skill 及其来源；设置期间使用 mcp_setup_status 查看选项。")
+    public List<com.example.backend.knowledge.study.application.StudyAnswerSkills.Summary> listAnswerSkills() {
+        return service.listAnswerSkills();
+    }
+
+    @McpTool(name = "get_answer_skill", description = "读取指定或当前默认解答 Skill 的原文及指引；带学习画像的解答规则应调用 get_answer_explain_rules。")
+    public com.example.backend.knowledge.study.application.StudyAnswerSkills.LoadedSkill getAnswerSkill(
+            @McpToolParam(required = false, description = "可选 Skill 标识；缺省读取当前生效的默认项") String skillCode) {
+        return service.getAnswerSkill(skillCode);
+    }
+
     /** 查询当前可用的学习与出题画像列表。 */
     @McpTool(name = "list_study_profiles", description = "只读查询当前可用的学习与出题画像列表（含标识、名称、范围来源、技术栈偏好与范围条目数）。")
     public List<StudyProfileSummary> listStudyProfiles() {

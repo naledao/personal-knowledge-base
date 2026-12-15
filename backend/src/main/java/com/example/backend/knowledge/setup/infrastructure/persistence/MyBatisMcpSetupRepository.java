@@ -30,8 +30,8 @@ public class MyBatisMcpSetupRepository implements McpSetupRepository {
     }
 
     @Override
-    public boolean complete(long expectedRevision, String requestId) {
-        return mapper.complete(expectedRevision, requestId) == 1;
+    public boolean complete(long expectedRevision, String requestId, String answerSkillCode) {
+        return mapper.complete(expectedRevision, requestId, answerSkillCode) == 1;
     }
 
     private static McpSetupState requireState(McpSetupState state) {

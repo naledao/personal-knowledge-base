@@ -33,6 +33,8 @@ public class StudyGuidanceApplicationService {
     private final KnowledgeCategoryRepository categoryRepository;
     private final KnowledgeTopicRepository topicRepository;
     private final KnowledgeSearchService searchService;
+    private final StudyAnswerSkills answerSkills;
+    private final com.example.backend.knowledge.setup.domain.McpSetupRepository setupRepository;
 
     public StudyGuidanceApplicationService(
             StudyProfileRepository profileRepository,
@@ -40,13 +42,16 @@ public class StudyGuidanceApplicationService {
             StudyPromptTemplateLoader templateLoader,
             KnowledgeCategoryRepository categoryRepository,
             KnowledgeTopicRepository topicRepository,
-            KnowledgeSearchService searchService) {
+            KnowledgeSearchService searchService, StudyAnswerSkills answerSkills,
+            com.example.backend.knowledge.setup.domain.McpSetupRepository setupRepository) {
         this.profileRepository = profileRepository;
         this.drawDomainService = drawDomainService;
         this.templateLoader = templateLoader;
         this.categoryRepository = categoryRepository;
         this.topicRepository = topicRepository;
         this.searchService = searchService;
+        this.answerSkills = answerSkills;
+        this.setupRepository = setupRepository;
     }
 
     /** 面向 MCP 查询工具的学习画像摘要视图。 */
@@ -111,16 +116,32 @@ public class StudyGuidanceApplicationService {
                 ? "未限定特定技术栈，请结合题目或场景选择最合适的主流技术方案。"
                 : profile.techStackRule();
         String explainStyle = profile.explainStyleRule().isEmpty()
-                ? "按标准「直觉类比→核心机制→结构化图解→工程落地」四步展开。"
+                ? "未另设偏好，按当前解答 Skill 的指引讲解。"
                 : profile.explainStyleRule();
         String scopeSummary = buildScopeSummary(profile);
 
+        var skill = getAnswerSkill(null);
         return templateLoader.explainRulesTemplate()
+                .replace("{{answerSkillName}}", skill.skill().name())
+                .replace("{{answerSkillCode}}", skill.skill().code())
+                .replace("{{answerSkillInstructions}}", skill.instructions())
                 .replace("{{profileName}}", profile.name())
                 .replace("{{profileCode}}", profile.profileCode())
                 .replace("{{techStackRule}}", techStack)
                 .replace("{{explainStyleRule}}", explainStyle)
                 .replace("{{scopeSummary}}", scopeSummary);
+    }
+
+    /** 查询发布目录，可供只支持 MCP Tools 的 Agent 发现。 */
+    public List<StudyAnswerSkills.Summary> listAnswerSkills() {
+        return answerSkills.list();
+    }
+
+    /** 省略名称时读取服务端当前生效的默认项，不读取草稿。 */
+    public StudyAnswerSkills.LoadedSkill getAnswerSkill(String code) {
+        String selected = code == null || code.isBlank()
+                ? answerSkills.effectiveCode(setupRepository.read().answerSkillCode()) : code.trim();
+        return answerSkills.get(selected);
     }
 
     /**

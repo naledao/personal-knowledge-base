@@ -154,6 +154,8 @@ cd backend
 
 接入后对 AI 说「我要设置知识库」。AI 会列出默认画像、名称、出题范围、大纲、技术栈和讲解风格，可逐项填写或沿用已有值。只有在你确认、服务端成功保存后，首次设置才完成，知识库 MCP 的业务工具才开放。已有用户升级后也需要确认一次，现有画像不会被清除。
 
+默认解答 Skill 是 [Anthropic 社区 ELI5](https://github.com/anthropics/claude-plugins-community/blob/0e5d6c4c598f7e2d8d8086874e07964b1c49fde8/eli5/skills/eli5/SKILL.md)。所有接入的 Agent 都能通过 MCP 读取，不需要在客户端安装 `/eli5`。说「把默认解答 Skill 换成结构化讲解」即可进入修改和确认流程。新增其他 Skill 时，维护后端 `answer-skills/catalog.json` 和相应的受审阅资源即可。
+
 以后可以随时说「我要设置知识库」，也可以直接说「把默认画像的讲解风格改成先举例再讲原理」。再次设置时旧配置继续生效，确认保存后才切换；取消草稿不会关闭 MCP。使用 MCP 的 API Key 和现有 Web/Android 配置方式不变。
 
 设计见 [MCP 对话设置规划](docs/mcp-setup-design-plan.md)。

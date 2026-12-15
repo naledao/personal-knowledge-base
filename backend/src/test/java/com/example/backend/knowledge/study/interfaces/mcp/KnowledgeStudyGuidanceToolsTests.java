@@ -117,13 +117,25 @@ class KnowledgeStudyGuidanceToolsTests {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    private static com.example.backend.knowledge.study.application.StudyAnswerSkills testAnswerSkills() {
+        try {
+            return new com.example.backend.knowledge.study.application.StudyAnswerSkills();
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
     private KnowledgeStudyGuidanceTools createTools(
             KnowledgeCategoryRepository categoryRepo,
             KnowledgeTopicRepository topicRepo,
             KnowledgeSearchService searchService) {
         ConfigStudyProfileRepository profileRepo = new ConfigStudyProfileRepository(new StudyGuidanceProperties());
+        var setup = org.mockito.Mockito.mock(com.example.backend.knowledge.setup.domain.McpSetupRepository.class);
+        org.mockito.Mockito.when(setup.read()).thenReturn(
+                new com.example.backend.knowledge.setup.domain.McpSetupState(0, 1, 1L, null, null, null, "eli5"));
         StudyGuidanceApplicationService appService = new StudyGuidanceApplicationService(
-                profileRepo, drawDomainService, templateLoader, categoryRepo, topicRepo, searchService);
+                profileRepo, drawDomainService, templateLoader, categoryRepo, topicRepo, searchService,
+                testAnswerSkills(), setup);
         return new KnowledgeStudyGuidanceTools(appService);
     }
 }
