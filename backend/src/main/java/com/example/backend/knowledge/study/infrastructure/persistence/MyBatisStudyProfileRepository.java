@@ -19,6 +19,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 @Primary
 public class MyBatisStudyProfileRepository implements StudyProfileRepository {
+    @Override
+    public void lockForSetup() {
+        mapper.lockForSetup();
+    }
+
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() { };
 

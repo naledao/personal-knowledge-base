@@ -40,6 +40,12 @@ public class StudyProfileManagementService {
             String explainStyleRule) {
     }
 
+    /** 在设置事务内锁住画像，随后核对基线并提交修改。 */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void lockProfilesForSetup() {
+        profileRepository.lockForSetup();
+    }
+
     /** 查询全部学习画像完整详情。 */
     public List<StudyProfileDetail> listDetails() {
         return profileRepository.findAll().stream().map(this::toDetail).toList();
@@ -88,6 +94,48 @@ public class StudyProfileManagementService {
     @Transactional
     public void delete(String profileCode) {
         profileRepository.deleteByCode(profileCode);
+    }
+
+    /** 返回日常编辑的画像快照及版本，局部更新时用该版本避免覆盖并发改动。 */
+    public StudyProfileEditSnapshot getEditSnapshot(String profileCode) {
+        StudyProfileDetail profile = getDetail(profileCode);
+        return new StudyProfileEditSnapshot(profile, revision(profile));
+    }
+
+    public record StudyProfileEditSnapshot(StudyProfileDetail profile, String revision) { }
+
+    /** 仅更新指定字段；null 保留，空文本或空数组表示明确清空。 */
+    @Transactional
+    public StudyProfileEditSnapshot patch(String profileCode, String expectedRevision, String name,
+            String scopeSource, List<String> topics, String techStackRule, String explainStyleRule) {
+        if (profileCode == null || profileCode.isBlank()) {
+            throw new IllegalArgumentException("必须指定要修改的画像标识");
+        }
+        profileRepository.lockForSetup();
+        StudyProfileEditSnapshot before = getEditSnapshot(profileCode);
+        if (!before.revision().equals(expectedRevision)) {
+            throw new IllegalArgumentException("STUDY_PROFILE_CONFLICT: 学习画像已变化，请重新读取并确认");
+        }
+        StudyProfileDetail current = before.profile();
+        StudyProfile next = new StudyProfile(current.profileCode(), name == null ? current.name() : name,
+                current.isDefault(), QuizScopeSource.fromValue(scopeSource == null ? current.scopeSource() : scopeSource),
+                topics == null ? current.topics() : topics,
+                techStackRule == null ? current.techStackRule() : techStackRule,
+                explainStyleRule == null ? current.explainStyleRule() : explainStyleRule);
+        if (next.scopeSource() == QuizScopeSource.PROFILE && next.topics().isEmpty()) {
+            throw new IllegalArgumentException("使用自定义大纲出题时，需要至少一项大纲");
+        }
+        StudyProfileDetail saved = toDetail(profileRepository.save(next));
+        return new StudyProfileEditSnapshot(saved, revision(saved));
+    }
+
+    private static String revision(StudyProfileDetail profile) {
+        try {
+            byte[] payload = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(profile);
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(payload));
+        } catch (java.security.NoSuchAlgorithmException | com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalStateException("无法生成学习画像版本", ex);
+        }
     }
 
     private StudyProfileDetail toDetail(StudyProfile profile) {

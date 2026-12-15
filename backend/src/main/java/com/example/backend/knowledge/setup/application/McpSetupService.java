@@ -1,0 +1,330 @@
+package com.example.backend.knowledge.setup.application;
+
+import com.example.backend.knowledge.setup.domain.McpSetupException;
+import com.example.backend.knowledge.setup.domain.McpSetupRepository;
+import com.example.backend.knowledge.setup.domain.McpSetupState;
+import com.example.backend.knowledge.study.application.StudyProfileManagementService;
+import com.example.backend.knowledge.study.application.StudyProfileManagementService.SaveStudyProfileCommand;
+import com.example.backend.knowledge.study.application.StudyProfileManagementService.StudyProfileDetail;
+import com.example.backend.knowledge.study.domain.model.StudyProfile;
+import com.example.backend.knowledge.study.domain.model.QuizScopeSource;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 对话设置只修改草稿，确认后才在同一事务里保存画像和完成状态。 */
+@Service
+public class McpSetupService {
+    private static final int SCHEMA_VERSION = 1;
+    private static final Set<String> SOURCES = Set.of("profile", "kb_category", "kb_topic");
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private final McpSetupRepository repository;
+    private final StudyProfileManagementService profiles;
+
+    public McpSetupService(McpSetupRepository repository, StudyProfileManagementService profiles) {
+        this.repository = repository;
+        this.profiles = profiles;
+    }
+
+    public record Draft(long baseRevision, StudyProfileDetail defaultBaseline, StudyProfileDetail targetBaseline,
+            StudyProfileDetail candidate) { }
+
+    public record Field(String id, String title, String description, boolean required,
+            List<String> allowedValues, Object currentValue, Object proposedValue, String state) { }
+
+    public record ProfileOption(String profileCode, String name, boolean isDefault, String scopeSource, int topicCount) { }
+
+    public record SetupView(String status, boolean setupCompleted, int schemaVersion, long revision, Long activeRevision,
+            boolean hasDraft, List<Field> fields, List<String> missingFields,
+            List<ProfileOption> availableProfiles) { }
+
+    public record FinishResult(String status, boolean setupCompleted, long activeRevision) { }
+
+    /** 只读返回目录及建议值；查询目录不会创建或确认草稿。 */
+    public SetupView status() {
+        McpSetupState state = checked(repository.read());
+        return view(state, readDraft(state), profiles.listDetails());
+    }
+
+    /** 对单项设置应用用户选定的操作，预填字段不要求逐项再次输入。 */
+    @Transactional
+    public SetupView saveStep(long expectedRevision, String field, String operation, String value, List<String> topics) {
+        McpSetupState state = lock(expectedRevision);
+        List<StudyProfileDetail> available = profiles.listDetails();
+        StudyProfileDetail current = currentDefault(available);
+        Draft draft = readDraft(state);
+        if (draft == null) {
+            draft = new Draft(baseRevision(state), current, current, current);
+        }
+        if (field == null || operation == null) {
+            throw invalid("必须指定字段和操作");
+        }
+        for (Field setting : fields(current, draft.candidate())) {
+            if (setting.id().equals(field) && setting.required() && ("skip".equals(operation) || "clear".equals(operation))) {
+                throw invalid(field + " 为必填项");
+            }
+        }
+        StudyProfileDetail candidate = draft.candidate();
+        StudyProfileDetail baseline = draft.targetBaseline();
+        if ("profileCode".equals(field)) {
+            switch (operation) {
+                case "use_current" -> {
+                    candidate = current;
+                    baseline = current;
+                }
+                case "set" -> {
+                    String code = required(value, field);
+                    baseline = find(available, code);
+                    candidate = baseline == null
+                            ? new StudyProfileDetail(code, "", true, "profile", List.of(), "", "")
+                            : baseline;
+                    // 新建时先校验标识，名称留到下一步再填写。
+                    validate(candidate, true);
+                }
+                default -> throw invalid("默认学习画像只能选择已有画像、新标识或沿用当前默认画像");
+            }
+        } else {
+            candidate = patch(candidate, baseline, field, operation, value, topics);
+            validate(candidate, true);
+        }
+        Draft updated = new Draft(draft.baseRevision(), draft.defaultBaseline(), baseline, candidate);
+        if (!repository.saveDraft(expectedRevision, writeDraft(updated))) {
+            throw conflict();
+        }
+        return view(checked(repository.read()), updated, available);
+    }
+
+    /** 校验最新版本以及画像基线，出现并发修改时不覆盖别人的设置。 */
+    @Transactional
+    public FinishResult finish(long expectedRevision, String requestId) {
+        String key = required(requestId, "requestId");
+        if (key.length() > 80) {
+            throw invalid("requestId 不能超过 80 个字符");
+        }
+        McpSetupState state = checked(repository.lock());
+        if (Long.valueOf(expectedRevision).equals(state.committedDraftRevision())
+                && key.equals(state.committedRequestId())) {
+            return new FinishResult("COMPLETED", true, state.activeRevision());
+        }
+        checkRevision(state, expectedRevision);
+        Draft draft = readDraft(state);
+        if (draft == null) {
+            if (state.completed()) {
+                throw invalid("没有待确认的修改");
+            }
+            // 首次可确认完整的现有配置，但先保存一版草稿以绑定最终确认。
+            throw invalid("请先保存一项设置，或沿用当前默认画像");
+        }
+        StudyProfileDetail candidate = draft.candidate();
+        List<String> missing = missing(candidate);
+        if (!missing.isEmpty()) {
+            throw invalid("请补全字段：" + String.join(", ", missing));
+        }
+        StudyProfile normalized = validate(candidate, false);
+        profiles.lockProfilesForSetup();
+        List<StudyProfileDetail> latest = profiles.listDetails();
+        if (draft.baseRevision() != baseRevision(state)
+                || !draft.defaultBaseline().equals(currentDefault(latest))
+                || !java.util.Objects.equals(draft.targetBaseline(), find(latest, normalized.profileCode()))) {
+            throw conflict();
+        }
+        StudyProfileDetail target = draft.targetBaseline();
+        if (target == null || !sameSettings(target, normalized)) {
+            profiles.save(new SaveStudyProfileCommand(normalized.profileCode(), normalized.name(), true,
+                    normalized.scopeSource().code(), normalized.topics(), normalized.techStackRule(),
+                    normalized.explainStyleRule()));
+        } else if (!target.isDefault()) {
+            profiles.setDefault(normalized.profileCode());
+        }
+        if (!repository.complete(expectedRevision, key)) {
+            throw conflict();
+        }
+        return new FinishResult("COMPLETED", true, expectedRevision + 1);
+    }
+
+    /** 取消仅丢弃当前草稿，不影响之前确认的设置。 */
+    @Transactional
+    public SetupView cancel(long expectedRevision) {
+        McpSetupState state = lock(expectedRevision);
+        if (state.draftJson() != null && !repository.saveDraft(expectedRevision, null)) {
+            throw conflict();
+        }
+        return view(checked(repository.read()), null, profiles.listDetails());
+    }
+
+    private McpSetupState lock(long revision) {
+        McpSetupState state = checked(repository.lock());
+        checkRevision(state, revision);
+        return state;
+    }
+
+    private static McpSetupState checked(McpSetupState state) {
+        if (state.schemaVersion() != SCHEMA_VERSION) {
+            throw new McpSetupException("SETUP_UNAVAILABLE", "不支持当前设置数据版本");
+        }
+        return state;
+    }
+
+    private static void checkRevision(McpSetupState state, long expectedRevision) {
+        if (state.revision() != expectedRevision) {
+            throw conflict();
+        }
+    }
+
+    private static long baseRevision(McpSetupState state) {
+        return state.activeRevision() == null ? 0 : state.activeRevision();
+    }
+
+    private static StudyProfileDetail currentDefault(List<StudyProfileDetail> available) {
+        return available.stream().filter(StudyProfileDetail::isDefault).findFirst()
+                .orElseThrow(() -> new McpSetupException("SETUP_UNAVAILABLE", "无法读取默认学习画像"));
+    }
+
+    private static StudyProfileDetail find(List<StudyProfileDetail> available, String code) {
+        return available.stream().filter(p -> p.profileCode().equalsIgnoreCase(code)).findFirst().orElse(null);
+    }
+
+    private static SetupView view(McpSetupState state, Draft draft, List<StudyProfileDetail> available) {
+        StudyProfileDetail current = currentDefault(available);
+        StudyProfileDetail proposed = draft == null ? current : draft.candidate();
+        return new SetupView(state.status(), state.completed(), state.schemaVersion(), state.revision(), state.activeRevision(),
+                draft != null, fields(current, proposed), missing(proposed), available.stream()
+                        .map(profile -> new ProfileOption(profile.profileCode(), profile.name(), profile.isDefault(),
+                                profile.scopeSource(), profile.topics().size()))
+                        .toList());
+    }
+
+    private static List<Field> fields(StudyProfileDetail current, StudyProfileDetail proposed) {
+        return List.of(
+                field("profileCode", "默认学习画像", "选择已有画像、沿用默认画像或指定新标识", true, List.of(), current.profileCode(), proposed.profileCode()),
+                field("name", "画像名称", "新建画像时需要提供显示名称", true, List.of(), current.name(), proposed.name()),
+                field("scopeSource", "出题范围来源", "自定义大纲、知识库分类或专题", true, List.of("profile", "kb_category", "kb_topic"), current.scopeSource(), proposed.scopeSource()),
+                field("topics", "自定义大纲", "按自定义大纲出题时至少需要一项；切换范围来源不会清空大纲", "profile".equals(proposed.scopeSource()), List.of(), current.topics(), proposed.topics()),
+                field("techStackRule", "技术栈偏好", "可沿用、修改或清空", false, List.of(), current.techStackRule(), proposed.techStackRule()),
+                field("explainStyleRule", "讲解风格", "可沿用、修改或清空；解答工具会读取生效画像", false, List.of(), current.explainStyleRule(), proposed.explainStyleRule()));
+    }
+
+    private static Field field(String id, String title, String description, boolean required,
+            List<String> allowed, Object current, Object proposed) {
+        boolean empty = "".equals(proposed) || List.of().equals(proposed);
+        String state = empty && required ? "MISSING" : java.util.Objects.equals(current, proposed) ? "UNCHANGED" : "CHANGED";
+        return new Field(id, title, description, required, allowed, current, proposed, state);
+    }
+
+    private static List<String> missing(StudyProfileDetail proposed) {
+        List<String> result = new ArrayList<>();
+        if (proposed.name().isBlank()) {
+            result.add("name");
+        }
+        if ("profile".equals(proposed.scopeSource()) && proposed.topics().isEmpty()) {
+            result.add("topics");
+        }
+        return List.copyOf(result);
+    }
+
+    private static StudyProfileDetail patch(StudyProfileDetail c, StudyProfileDetail baseline,
+            String field, String operation, String value, List<String> topics) {
+        if (!Set.of("name", "scopeSource", "topics", "techStackRule", "explainStyleRule").contains(field)) {
+            throw invalid("未知设置字段：" + field);
+        }
+        if ("skip".equals(operation)) {
+            return c;
+        }
+        if (!Set.of("set", "clear", "use_current").contains(operation)) {
+            throw invalid("未知字段操作：" + operation);
+        }
+        boolean useCurrent = "use_current".equals(operation);
+        String input = "clear".equals(operation) ? "" : value;
+        String name = c.name();
+        String source = c.scopeSource();
+        List<String> outline = c.topics();
+        String tech = c.techStackRule();
+        String style = c.explainStyleRule();
+        switch (field) {
+            case "name" -> name = required(useCurrent && baseline != null ? baseline.name() : input, field);
+            case "scopeSource" -> {
+                source = useCurrent ? (baseline == null ? "profile" : baseline.scopeSource()) : required(input, field);
+                if (!SOURCES.contains(source)) {
+                    throw invalid("scopeSource 必须是 profile、kb_category 或 kb_topic");
+                }
+            }
+            case "topics" -> {
+                if ("set".equals(operation) && topics == null) {
+                    throw invalid("请提供 topics 数组");
+                }
+                outline = useCurrent ? (baseline == null ? List.of() : baseline.topics())
+                        : "clear".equals(operation) ? List.of() : topics.stream()
+                                .filter(s -> s != null && !s.isBlank()).map(String::trim).distinct().toList();
+            }
+            case "techStackRule" -> tech = useCurrent ? (baseline == null ? "" : baseline.techStackRule()) : text(input, field);
+            case "explainStyleRule" -> style = useCurrent ? (baseline == null ? "" : baseline.explainStyleRule()) : text(input, field);
+            default -> throw invalid("未知设置字段：" + field);
+        }
+        if (outline.size() > 500 || outline.stream().anyMatch(item -> item.length() > 500)) {
+            throw invalid("大纲最多 500 条，每条最多 500 字符");
+        }
+        return new StudyProfileDetail(c.profileCode(), name, true, source, outline, tech, style);
+    }
+
+    private static StudyProfile validate(StudyProfileDetail detail, boolean partial) {
+        try {
+            return new StudyProfile(detail.profileCode(), partial && detail.name().isBlank() ? "_" : detail.name(),
+                    true, QuizScopeSource.fromValue(detail.scopeSource()), detail.topics(),
+                    detail.techStackRule(), detail.explainStyleRule());
+        } catch (IllegalArgumentException ex) {
+            throw invalid(ex.getMessage());
+        }
+    }
+
+    private static boolean sameSettings(StudyProfileDetail current, StudyProfile candidate) {
+        return current.name().equals(candidate.name()) && current.scopeSource().equals(candidate.scopeSource().code())
+                && current.topics().equals(candidate.topics()) && current.techStackRule().equals(candidate.techStackRule())
+                && current.explainStyleRule().equals(candidate.explainStyleRule());
+    }
+
+    private static String required(String value, String field) {
+        String output = text(value, field);
+        if (output.isBlank()) {
+            throw invalid(field + " 不能为空");
+        }
+        return output;
+    }
+
+    private static String text(String value, String field) {
+        if (value == null || value.length() > 16000) {
+            throw invalid(field + " 需要文本且最多 16000 字符");
+        }
+        return value.trim();
+    }
+
+    private static Draft readDraft(McpSetupState state) {
+        if (state.draftJson() == null) {
+            return null;
+        }
+        try {
+            return JSON.readValue(state.draftJson(), Draft.class);
+        } catch (JsonProcessingException ex) {
+            throw new McpSetupException("SETUP_UNAVAILABLE", "设置草稿无法读取");
+        }
+    }
+
+    private static String writeDraft(Draft draft) {
+        try {
+            return JSON.writeValueAsString(draft);
+        } catch (JsonProcessingException ex) {
+            throw new McpSetupException("SETUP_UNAVAILABLE", "设置草稿无法保存");
+        }
+    }
+
+    private static McpSetupException conflict() {
+        return new McpSetupException("SETUP_CONFLICT", "设置或画像已变化，请刷新并核对后重试；如画像基线已变化，请取消旧草稿后重开");
+    }
+
+    private static McpSetupException invalid(String message) {
+        return new McpSetupException("SETUP_INVALID", message);
+    }
+}

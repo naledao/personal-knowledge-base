@@ -8,6 +8,9 @@ import java.util.Optional;
  * 学习画像仓储接口：一期由配置实现，二期由 MyBatis 持久化实现。
  */
 public interface StudyProfileRepository {
+    /** 数据库实现锁定画像，防止确认草稿时覆盖并发修改。 */
+    default void lockForSetup() { }
+
     /** 查询全部可用学习画像。 */
     List<StudyProfile> findAll();
 

@@ -11,6 +11,9 @@ import org.apache.ibatis.annotations.Update;
 /** 学习画像 MyBatis Mapper。 */
 @Mapper
 public interface StudyProfileMapper {
+    @Select("SELECT id FROM knowledge_study_profile ORDER BY id FOR UPDATE")
+    java.util.List<Long> lockForSetup();
+
     @Select("SELECT id, profile_code AS profileCode, name, is_default AS isDefault, " +
             "scope_source AS scopeSource, topics_json AS topicsJson, tech_stack_rule AS techStackRule, " +
             "explain_style_rule AS explainStyleRule, created_at AS createdAt, updated_at AS updatedAt " +

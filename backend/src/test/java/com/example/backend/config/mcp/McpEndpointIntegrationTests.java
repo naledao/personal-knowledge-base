@@ -9,6 +9,11 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -18,12 +23,24 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.context.TestPropertySource;
 
 /** 验证 MCP 在 STATELESS 与 STREAMABLE 两种模式下均不会在 GET /mcp 阻塞，并可完成完整握手。 */
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@EnabledIfEnvironmentVariable(named = "MCP_SETUP_TEST_JDBC_URL",
+        matches = "jdbc:mysql://(127\\.0\\.0\\.1|localhost):[0-9]+/mcp_setup_test(\\?.*)?")
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
+        "spring.datasource.url=${MCP_SETUP_TEST_JDBC_URL}",
+        "spring.datasource.username=root",
+        "spring.datasource.password=${MCP_SETUP_TEST_PASSWORD}",
+        "spring.flyway.enabled=true",
+        "mcp.auth.api-key=setup-endpoint-test-only"})
 class McpEndpointIntegrationTests {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(3);
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
             .connectTimeout(REQUEST_TIMEOUT)
             .build();
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @LocalServerPort
     private int port;
@@ -36,6 +53,8 @@ class McpEndpointIntegrationTests {
     class StatelessProtocolTests {
         @Test
         void handshakeAndGetMethodNotAllowedSucceedWithoutBlocking() throws Exception {
+            jdbc.update("UPDATE knowledge_mcp_setup SET revision=0, active_revision=NULL, draft_json=NULL, "
+                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL");
             verifyMcpHandshake(port, apiKey, false);
         }
     }
@@ -45,12 +64,14 @@ class McpEndpointIntegrationTests {
     class StreamableProtocolTests {
         @Test
         void handshakeAndGetMethodNotAllowedSucceedWithoutBlocking() throws Exception {
+            jdbc.update("UPDATE knowledge_mcp_setup SET revision=0, active_revision=NULL, draft_json=NULL, "
+                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL");
             verifyMcpHandshake(port, apiKey, true);
         }
     }
 
     /** 模拟真实 MCP 客户端顺序校验 401、initialize、GET /mcp、notifications/initialized 与列表查询。 */
-    private static void verifyMcpHandshake(int port, String apiKey, boolean expectSessionId) throws Exception {
+    private void verifyMcpHandshake(int port, String apiKey, boolean expectSessionId) throws Exception {
         URI mcpUri = URI.create("http://127.0.0.1:" + port + "/mcp");
         String authHeader = "Bearer " + apiKey;
 
@@ -111,6 +132,148 @@ class McpEndpointIntegrationTests {
         assertThat(promptsResponse.statusCode()).isEqualTo(HttpStatus.OK.value());
         assertThat(promptsResponse.body()).contains("organize_knowledge", "quiz_question", "explain_answer");
 
+        // 工具发现保持稳定；即使直接调用已发现的业务工具，也不能绕过门禁。
+        JsonNode listedTools = json(toolsResponse).path("result").path("tools");
+        assertThat(listedTools.isArray()).isTrue();
+        for (JsonNode tool : listedTools) {
+            String name = tool.path("name").asText();
+            if (!name.startsWith("mcp_setup_")) {
+                JsonNode denied = tool(mcpUri, authHeader, sessionId, name, "{}");
+                assertThat(denied.path("isError").asBoolean()).as(name).isTrue();
+                // SDK 会先拒绝缺少必填参数的请求；可以执行的请求由设置门禁拒绝。
+                assertThat(denied.path("content").get(0).path("text").asText())
+                        .as(name).containsAnyOf("SETUP_REQUIRED", "input validation failed");
+            }
+        }
+        JsonNode deniedValidWrite = tool(mcpUri, authHeader, sessionId, "create_knowledge_category",
+                """
+                {"name":"BLOCKED_CATEGORY"}
+                """);
+        assertThat(deniedValidWrite.path("isError").asBoolean()).isTrue();
+        assertThat(deniedValidWrite.toString()).contains("SETUP_REQUIRED");
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString())
+                .contains("SETUP_REQUIRED");
+        JsonNode deniedPrompt = json(postMcp(mcpUri, authHeader, sessionId,
+                """
+                {"jsonrpc":"2.0","id":20,"method":"prompts/get","params":{"name":"explain_answer","arguments":{}}}
+                """));
+        assertThat(deniedPrompt.path("error").path("message").asText()).contains("SETUP_REQUIRED");
+
+        JsonNode status = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_status", "{}"));
+        assertThat(status.path("status").asText()).isEqualTo("NOT_STARTED");
+        assertThat(status.path("fields").size()).isEqualTo(6);
+        JsonNode draft = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_save_step",
+                """
+                {"expectedRevision":0,"field":"profileCode","operation":"use_current"}
+                """));
+        assertThat(draft.path("status").asText()).isEqualTo("IN_PROGRESS");
+        assertThat(draft.path("setupCompleted").asBoolean()).isFalse();
+        assertThat(payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_status", "{}"))
+                .path("revision").asLong()).isEqualTo(1);
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}")
+                .path("isError").asBoolean()).isTrue();
+
+        String finish = """
+                {"expectedRevision":1,"requestId":"first-setup"}
+                """;
+        JsonNode completed = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_finish", finish));
+        assertThat(completed.path("setupCompleted").asBoolean()).isTrue();
+        assertThat(payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_finish", finish)))
+                .isEqualTo(completed);
+
+        JsonNode edited = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_save_step",
+                """
+                {"expectedRevision":2,"field":"explainStyleRule","operation":"set","value":"FIRST_DRAFT_NOT_ACTIVE"}
+                """));
+        assertThat(edited.path("setupCompleted").asBoolean()).isTrue();
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString())
+                .doesNotContain("FIRST_DRAFT_NOT_ACTIVE");
+        assertThat(tool(mcpUri, authHeader, sessionId, "mcp_setup_finish",
+                """
+                {"expectedRevision":2,"requestId":"stale-revision"}
+                """).toString()).contains("SETUP_CONFLICT");
+
+        JsonNode cancelled = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_cancel_draft",
+                """
+                {"expectedRevision":3}
+                """));
+        assertThat(cancelled.path("setupCompleted").asBoolean()).isTrue();
+        assertThat(cancelled.path("hasDraft").asBoolean()).isFalse();
+
+        payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_save_step",
+                """
+                {"expectedRevision":4,"field":"explainStyleRule","operation":"set","value":"CONFIRMED_EXPLAIN_STYLE"}
+                """));
+        payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_finish",
+                """
+                {"expectedRevision":5,"requestId":"second-setup"}
+                """));
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString())
+                .contains("CONFIRMED_EXPLAIN_STYLE");
+
+        HttpResponse<String> freshInit = postMcp(mcpUri, authHeader, null, initializeBody);
+        String freshSession = freshInit.headers().firstValue("Mcp-Session-Id").orElse(null);
+        postMcp(mcpUri, authHeader, freshSession,
+                "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\",\"params\":{}}");
+        assertThat(tool(mcpUri, authHeader, freshSession, "get_answer_explain_rules", "{}").toString())
+                .contains("CONFIRMED_EXPLAIN_STYLE");
+
+        JsonNode beforeEdit = payload(tool(mcpUri, authHeader, freshSession, "get_study_profile_for_edit", "{}"));
+        String patch = JSON.createObjectNode()
+                .put("profileCode", beforeEdit.path("profile").path("profileCode").asText())
+                .put("expectedRevision", beforeEdit.path("revision").asText())
+                .put("explainStyleRule", "PATCH_ONLY_EXPLAIN_STYLE").toString();
+        JsonNode afterEdit = payload(tool(mcpUri, authHeader, freshSession, "patch_study_profile", patch));
+        assertThat(afterEdit.path("profile").path("topics")).isEqualTo(beforeEdit.path("profile").path("topics"));
+        assertThat(afterEdit.path("profile").path("techStackRule")).isEqualTo(beforeEdit.path("profile").path("techStackRule"));
+        assertThat(afterEdit.path("profile").path("isDefault").asBoolean()).isTrue();
+        assertThat(tool(mcpUri, authHeader, freshSession, "get_answer_explain_rules", "{}").toString())
+                .contains("PATCH_ONLY_EXPLAIN_STYLE");
+        assertThat(tool(mcpUri, authHeader, freshSession, "patch_study_profile", patch).toString())
+                .contains("STUDY_PROFILE_CONFLICT");
+        assertThat(payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_status", "{}"))
+                .path("setupCompleted").asBoolean()).isTrue();
+
+        // 新画像缺字段时不能确认；模拟完成状态写入失败后，画像与默认标记必须一起回滚。
+        long revision = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_status", "{}"))
+                .path("revision").asLong();
+        JsonNode missing = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_save_step",
+                """
+                {"expectedRevision":%d,"field":"profileCode","operation":"set","value":"rollback-test"}
+                """.formatted(revision)));
+        assertThat(missing.path("missingFields").toString()).contains("name", "topics");
+        assertThat(tool(mcpUri, authHeader, freshSession, "mcp_setup_finish",
+                """
+                {"expectedRevision":%d,"requestId":"missing-settings"}
+                """.formatted(revision + 1)).toString()).contains("SETUP_INVALID");
+        payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_save_step",
+                """
+                {"expectedRevision":%d,"field":"name","operation":"set","value":"Rollback test"}
+                """.formatted(revision + 1)));
+        payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_save_step",
+                """
+                {"expectedRevision":%d,"field":"scopeSource","operation":"set","value":"kb_category"}
+                """.formatted(revision + 2)));
+        jdbc.execute("""
+                CREATE TRIGGER fail_mcp_setup_test BEFORE UPDATE ON knowledge_mcp_setup
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'intentional setup rollback test'
+                """);
+        try {
+            assertThat(tool(mcpUri, authHeader, freshSession, "mcp_setup_finish",
+                    """
+                    {"expectedRevision":%d,"requestId":"rollback-test"}
+                    """.formatted(revision + 3)).toString()).contains("SETUP_UNAVAILABLE");
+        } finally {
+            jdbc.execute("DROP TRIGGER fail_mcp_setup_test");
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_study_profile WHERE profile_code='rollback-test'",
+                Integer.class)).isZero();
+        assertThat(tool(mcpUri, authHeader, freshSession, "get_answer_explain_rules", "{}").toString())
+                .contains("PATCH_ONLY_EXPLAIN_STYLE");
+        JsonNode resumable = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_status", "{}"));
+        assertThat(resumable.path("hasDraft").asBoolean()).isTrue();
+        assertThat(resumable.path("revision").asLong()).isEqualTo(revision + 3);
+
         // 两种协议下均校验工具调用与标准提示词调用，确保兼容仅支持 Tools 的客户端。
         HttpResponse<String> rulesResponse = postMcp(mcpUri, authHeader, sessionId,
                 """
@@ -160,6 +323,29 @@ class McpEndpointIntegrationTests {
                 """);
         assertThat(explainPromptResult.statusCode()).isEqualTo(HttpStatus.OK.value());
         assertThat(explainPromptResult.body()).contains("java-fullstack-interview", "直觉类比");
+    }
+
+    private static JsonNode tool(URI uri, String authorization, String sessionId, String name, String args)
+            throws Exception {
+        JsonNode response = json(postMcp(uri, authorization, sessionId,
+                """
+                {"jsonrpc":"2.0","id":35,"method":"tools/call","params":{"name":"%s","arguments":%s}}
+                """.formatted(name, args)));
+        assertThat(response.has("result")).as(response.toString()).isTrue();
+        return response.path("result");
+    }
+
+    private static JsonNode payload(JsonNode toolResult) throws Exception {
+        assertThat(toolResult.path("isError").asBoolean()).as(toolResult.toString()).isFalse();
+        return JSON.readTree(toolResult.path("content").get(0).path("text").asText());
+    }
+
+    private static JsonNode json(HttpResponse<String> response) throws Exception {
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        String body = response.body();
+        String json = body.lines().filter(line -> line.startsWith("data:"))
+                .map(line -> line.substring(5).strip()).findFirst().orElse(body);
+        return JSON.readTree(json);
     }
 
     private static HttpResponse<String> postMcp(URI mcpUri, String authHeader, String sessionId, String body)
