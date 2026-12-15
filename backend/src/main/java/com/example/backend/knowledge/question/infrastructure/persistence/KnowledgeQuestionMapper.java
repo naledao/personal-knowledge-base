@@ -6,7 +6,10 @@ import org.apache.ibatis.annotations.*;
 /** 知识条目 MyBatis Mapper：执行增删改查 SQL，并完成数据库字段映射。 */
 @Mapper
 public interface KnowledgeQuestionMapper {
+    /** 完整字段投影：仅在按主键加载单条详情时读取 LONGTEXT 正文 answer_text。 */
     String COLUMNS = "q.id, q.topic_id, q.question_text, q.answer_text, q.entry_type, q.summary, q.source_url, q.starred, q.pinned, q.sort_order, q.created_at, q.updated_at";
+    /** 列表与邻接查询使用的轻量字段投影：省略 LONGTEXT 正文 answer_text，降低数据库 I/O、堆内存与传输开销。 */
+    String SUMMARY_COLUMNS = "q.id, q.topic_id, q.question_text, NULL AS answer_text, q.entry_type, q.summary, q.source_url, q.starred, q.pinned, q.sort_order, q.created_at, q.updated_at";
 
     @Select("SELECT " + COLUMNS + " FROM knowledge_question q WHERE q.id = #{id}")
     @Results(id = "questionResult", value = {
@@ -25,15 +28,18 @@ public interface KnowledgeQuestionMapper {
     })
     KnowledgeQuestionRow findById(@Param("id") long id);
 
-    @Select("SELECT " + COLUMNS + " FROM knowledge_question q ORDER BY q.topic_id, q.pinned DESC, q.sort_order, q.id")
+    /** 查询全部条目的轻量列表投影（不含正文 answer_text）。 */
+    @Select("SELECT " + SUMMARY_COLUMNS + " FROM knowledge_question q ORDER BY q.topic_id, q.pinned DESC, q.sort_order, q.id")
     @ResultMap("questionResult")
     List<KnowledgeQuestionRow> findAll();
 
-    @Select("SELECT " + COLUMNS + " FROM knowledge_question q WHERE q.topic_id = #{topicId} ORDER BY q.pinned DESC, q.sort_order, q.id")
+    /** 按专题查询条目的轻量列表投影（不含正文 answer_text）。 */
+    @Select("SELECT " + SUMMARY_COLUMNS + " FROM knowledge_question q WHERE q.topic_id = #{topicId} ORDER BY q.pinned DESC, q.sort_order, q.id")
     @ResultMap("questionResult")
     List<KnowledgeQuestionRow> findByTopicId(@Param("topicId") long topicId);
 
-    @Select("<script>SELECT " + COLUMNS + " FROM knowledge_question q "
+    /** 按条件筛选条目的轻量列表投影（不含正文 answer_text）。 */
+    @Select("<script>SELECT " + SUMMARY_COLUMNS + " FROM knowledge_question q "
             + "<where>"
             + "<if test='topicId != null'>AND q.topic_id = #{topicId}</if>"
             + "<if test='entryType != null'>AND q.entry_type = #{entryType}</if>"

@@ -8,7 +8,9 @@ import java.util.Optional;
 
 /** 知识条目领域仓储接口：定义持久化能力，不依赖具体数据库实现。 */
 public interface KnowledgeQuestionRepository {
+    /** 按主键加载完整知识条目（包含正文 answerText）。 */
     Optional<KnowledgeQuestion> findById(long id);
+    /** 分页查询轻量条目列表（省略正文 answerText）。 */
     PagedResult<KnowledgeQuestion> findPage(Long topicId, PageRequest request);
 
     /** 支持按专题、条目类型、标签与星标组合过滤的分页查询。 */

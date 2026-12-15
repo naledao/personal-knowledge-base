@@ -30,7 +30,12 @@ class KnowledgePagingIntegrationTests {
 
     @Test
     void questionsArePagedInDatabase() {
-        assertFirstPage(questions.findPage(null, new PageRequest(1, 1)));
+        var page = questions.findPage(null, new PageRequest(1, 1));
+        assertFirstPage(page);
+        assertThat(page.items()).allSatisfy(item -> assertThat(item.answerText()).isNull());
+        var filtered = questions.findPage(null, null, null, null, "recent", new PageRequest(1, 1));
+        assertFirstPage(filtered);
+        assertThat(filtered.items()).allSatisfy(item -> assertThat(item.answerText()).isNull());
     }
 
     /** 每次最多返回一条记录，分页总数和下一页标志必须一致。 */

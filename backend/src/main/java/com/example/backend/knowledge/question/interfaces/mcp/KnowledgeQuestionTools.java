@@ -48,7 +48,7 @@ public class KnowledgeQuestionTools {
         return service.get(id);
     }
 
-    @McpTool(name = "list_knowledge_questions", description = "分页查询知识条目，默认第一页6条、每页最多6条；支持按专题ID筛选，创建前可先检查已有内容")
+    @McpTool(name = "list_knowledge_questions", description = "分页查询知识条目摘要列表，默认第一页6条、每页最多6条；支持按专题ID筛选，列表不包含完整正文 answerText（如需正文请调用 get_knowledge_question），创建前可先检查已有内容")
     public PagedResult<KnowledgeQuestion> list(
             @McpToolParam(description = "可选的专题ID，不提供则查询全部", required = false) Long topicId,
             @McpToolParam(description = "页码，从1开始，默认1", required = false) Integer pageNum,
