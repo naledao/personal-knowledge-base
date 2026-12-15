@@ -8,6 +8,12 @@ import org.apache.ibatis.annotations.Select;
 /** 搜索 MyBatis Mapper。 */
 @Mapper
 public interface KnowledgeSearchMapper {
+    // 在数据库截断候选之前优先保留命中标题的结果；最终相关性仍由应用层评分。
+    // 无关键词时 foreach 不输出内容，沿用原有排序。
+    String TITLE_PRIORITY_START = "<foreach collection='patterns' item='p' open='(' separator=' + ' close=') DESC, '>"
+            + "CASE WHEN ";
+    String TITLE_PRIORITY_END = " LIKE #{p} ESCAPE '!' THEN 1 ELSE 0 END</foreach>";
+
     String CATEGORY_BODY =
             "SUBSTRING(c.description, GREATEST(1, COALESCE(LOCATE(#{lead}, c.description), 0) - 60), 600) AS body, "
             + "GREATEST(1, COALESCE(LOCATE(#{lead}, c.description), 0) - 60) AS bodyOffset, "
@@ -36,13 +42,15 @@ public interface KnowledgeSearchMapper {
 
     @Select("<script>SELECT c.id AS id, c.name AS title, " + CATEGORY_BODY + ", NULL AS breadcrumb"
             + " FROM knowledge_category c " + CATEGORY_MATCH
-            + " ORDER BY c.sort_order, c.id LIMIT #{limit}</script>")
+            + " ORDER BY " + TITLE_PRIORITY_START + "c.name" + TITLE_PRIORITY_END
+            + "c.sort_order, c.id LIMIT #{limit}</script>")
     List<KnowledgeSearchRow> searchCategories(@Param("patterns") List<String> patterns,
                                               @Param("lead") String lead, @Param("limit") int limit);
 
     @Select("<script>SELECT t.id AS id, t.title AS title, " + TOPIC_BODY + ", c.name AS breadcrumb"
             + " FROM knowledge_topic t JOIN knowledge_category c ON c.id = t.category_id " + TOPIC_MATCH
-            + " ORDER BY c.sort_order, c.id, t.sort_order, t.id LIMIT #{limit}</script>")
+            + " ORDER BY " + TITLE_PRIORITY_START + "t.title" + TITLE_PRIORITY_END
+            + "c.sort_order, c.id, t.sort_order, t.id LIMIT #{limit}</script>")
     List<KnowledgeSearchRow> searchTopics(@Param("patterns") List<String> patterns,
                                           @Param("lead") String lead, @Param("limit") int limit);
 
@@ -53,7 +61,8 @@ public interface KnowledgeSearchMapper {
             + " JOIN knowledge_category c ON c.id = t.category_id "
             + "<where><foreach collection='patterns' item='p'>"
             + " AND (q.question_text LIKE #{p} ESCAPE '!' OR q.summary LIKE #{p} ESCAPE '!' OR q.answer_text LIKE #{p} ESCAPE '!')</foreach></where>"
-            + " ORDER BY c.sort_order, c.id, t.sort_order, t.id, q.pinned DESC, q.sort_order, q.id LIMIT #{limit}</script>")
+            + " ORDER BY " + TITLE_PRIORITY_START + "q.question_text" + TITLE_PRIORITY_END
+            + "c.sort_order, c.id, t.sort_order, t.id, q.pinned DESC, q.sort_order, q.id LIMIT #{limit}</script>")
     List<KnowledgeSearchRow> searchQuestions(@Param("patterns") List<String> patterns,
                                              @Param("lead") String lead, @Param("limit") int limit);
 
@@ -62,7 +71,8 @@ public interface KnowledgeSearchMapper {
             + " FROM knowledge_question q"
             + " JOIN knowledge_topic t ON t.id = q.topic_id"
             + " JOIN knowledge_category c ON c.id = t.category_id " + QUESTION_MATCH
-            + " ORDER BY c.sort_order, c.id, t.sort_order, t.id, q.pinned DESC, q.sort_order, q.id LIMIT #{limit}</script>")
+            + " ORDER BY " + TITLE_PRIORITY_START + "q.question_text" + TITLE_PRIORITY_END
+            + "c.sort_order, c.id, t.sort_order, t.id, q.pinned DESC, q.sort_order, q.id LIMIT #{limit}</script>")
     List<KnowledgeSearchRow> searchQuestionsFiltered(@Param("patterns") List<String> patterns,
                                                      @Param("lead") String lead,
                                                      @Param("entryType") String entryType,
