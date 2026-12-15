@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
   AlertCircle,
   CheckCircle2,
-  CircleHelp,
   LoaderCircle,
   Plus,
   RefreshCw,
@@ -11,7 +10,6 @@ import {
   SlidersHorizontal,
   Star,
   Trash2,
-  X,
 } from '@lucide/vue'
 import {
   deleteStudyProfile,
@@ -22,6 +20,8 @@ import {
   type QuizScopeSource,
   type StudyProfileDetail,
 } from '../api/studyProfiles'
+import HelpButton from '../components/HelpButton.vue'
+import HelpModal from '../components/HelpModal.vue'
 
 type HelpKey = 'overview' | 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule'
 
@@ -117,9 +117,13 @@ function openHelp(key: HelpKey) {
   activeHelpKey.value = key
 }
 
-function closeHelp() {
-  activeHelpKey.value = null
-}
+/** 帮助弹窗开关状态，关闭时清空当前帮助键 */
+const helpOpen = computed({
+  get: () => activeHelpKey.value !== null,
+  set: (open: boolean) => {
+    if (!open) activeHelpKey.value = null
+  },
+})
 
 function clearNotice() {
   successMessage.value = ''
@@ -240,19 +244,8 @@ async function handleDelete(profile: StudyProfileDetail) {
   }
 }
 
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && activeHelpKey.value) {
-    closeHelp()
-  }
-}
-
 onMounted(() => {
-  window.addEventListener('keydown', handleKeydown)
   void loadProfiles()
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown)
 })
 </script>
 
@@ -266,15 +259,7 @@ onUnmounted(() => {
           </span>
           <div class="title-row">
             <h1 id="study-page-title">学习与出题画像</h1>
-            <button
-              type="button"
-              class="help-icon-btn"
-              aria-label="查看学习画像说明"
-              title="查看学习画像说明"
-              @click="openHelp('overview')"
-            >
-              <CircleHelp :size="17" />
-            </button>
+            <HelpButton label="查看学习画像说明" @click="openHelp('overview')" />
           </div>
         </div>
         <div class="head-actions">
@@ -350,9 +335,7 @@ onUnmounted(() => {
             <div class="field">
               <div class="label-with-help">
                 <label for="profile-code-input">画像标识</label>
-                <button type="button" class="help-icon-btn" aria-label="查看画像标识说明" @click="openHelp('profileCode')">
-                  <CircleHelp :size="15" />
-                </button>
+                <HelpButton size="sm" label="查看画像标识说明" @click="openHelp('profileCode')" />
               </div>
               <input
                 id="profile-code-input"
@@ -381,9 +364,7 @@ onUnmounted(() => {
           <div class="field">
             <div class="label-with-help">
               <label for="scope-source-select">出题范围来源</label>
-              <button type="button" class="help-icon-btn" aria-label="查看出题范围来源说明" @click="openHelp('scopeSource')">
-                <CircleHelp :size="15" />
-              </button>
+              <HelpButton size="sm" label="查看出题范围来源说明" @click="openHelp('scopeSource')" />
             </div>
             <select id="scope-source-select" v-model="form.scopeSource">
               <option v-for="opt in SCOPE_OPTIONS" :key="opt.value" :value="opt.value">
@@ -395,9 +376,7 @@ onUnmounted(() => {
           <div class="field">
             <div class="label-with-help">
               <label for="topics-textarea">自定义出题大纲（{{ parsedTopics.length }} 项）</label>
-              <button type="button" class="help-icon-btn" aria-label="查看自定义出题大纲说明" @click="openHelp('topics')">
-                <CircleHelp :size="15" />
-              </button>
+              <HelpButton size="sm" label="查看自定义出题大纲说明" @click="openHelp('topics')" />
             </div>
             <textarea
               id="topics-textarea"
@@ -410,9 +389,7 @@ onUnmounted(() => {
           <div class="field">
             <div class="label-with-help">
               <label for="tech-stack-input">默认技术栈偏好</label>
-              <button type="button" class="help-icon-btn" aria-label="查看默认技术栈偏好说明" @click="openHelp('techStackRule')">
-                <CircleHelp :size="15" />
-              </button>
+              <HelpButton size="sm" label="查看默认技术栈偏好说明" @click="openHelp('techStackRule')" />
             </div>
             <textarea
               id="tech-stack-input"
@@ -425,9 +402,7 @@ onUnmounted(() => {
           <div class="field">
             <div class="label-with-help">
               <label for="explain-style-input">额外讲解风格补充</label>
-              <button type="button" class="help-icon-btn" aria-label="查看额外讲解风格说明" @click="openHelp('explainStyleRule')">
-                <CircleHelp :size="15" />
-              </button>
+              <HelpButton size="sm" label="查看额外讲解风格说明" @click="openHelp('explainStyleRule')" />
             </div>
             <textarea
               id="explain-style-input"
@@ -452,19 +427,11 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-if="activeHelp" class="help-modal-backdrop" role="dialog" aria-modal="true" @click.self="closeHelp">
-      <div class="help-modal">
-        <div class="help-modal-head">
-          <h2>{{ activeHelp.title }}</h2>
-          <button type="button" class="help-icon-btn" aria-label="关闭说明" @click="closeHelp">
-            <X :size="16" />
-          </button>
-        </div>
-        <ul class="help-modal-list">
-          <li v-for="(line, idx) in activeHelp.items" :key="idx">{{ line }}</li>
-        </ul>
-      </div>
-    </div>
+    <HelpModal v-model:open="helpOpen" :title="activeHelp?.title ?? ''">
+      <ul v-if="activeHelp" class="help-modal-list">
+        <li v-for="(line, idx) in activeHelp.items" :key="idx">{{ line }}</li>
+      </ul>
+    </HelpModal>
   </section>
 </template>
 
@@ -507,17 +474,11 @@ onUnmounted(() => {
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field label { font-size: 13px; font-weight: 600; color: #1e293b; }
 .label-with-help { display: flex; align-items: center; gap: 6px; }
-.help-icon-btn { width: 24px; height: 24px; border-radius: 999px; border: 1px solid #e2e8f0; background: #fff; color: #64748b; display: inline-grid; place-items: center; cursor: pointer; padding: 0; }
-.help-icon-btn:hover { color: #2563eb; border-color: #93c5fd; background: #eff6ff; }
 .field input[type='text'], .field select, .field textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 11px; font-size: 13px; color: #0f172a; background: #fff; font-family: inherit; }
 .field input:disabled { background: #f1f5f9; color: #64748b; }
 .field textarea { resize: vertical; line-height: 1.55; }
 .editor-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
 .checkbox-row { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; cursor: pointer; }
-.help-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.4); display: grid; place-items: center; padding: 16px; z-index: 60; }
-.help-modal { width: min(440px, 100%); background: #fff; border-radius: 14px; border: 1px solid #e2e8f0; padding: 16px 18px; box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16); }
-.help-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
-.help-modal-head h2 { margin: 0; font-size: 15px; color: #0f172a; }
 .help-modal-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.6; color: #334155; }
 .is-spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -2,7 +2,6 @@
 import {
   AlertCircle,
   CheckCircle2,
-  CircleHelp,
   Cloud,
   CloudOff,
   ExternalLink,
@@ -14,9 +13,8 @@ import {
   RefreshCw,
   Save,
   Unlink,
-  X,
 } from '@lucide/vue'
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
   disconnectJianguoyun,
   extractJianguoyunError,
@@ -26,6 +24,8 @@ import {
   type JianguoyunAuthStatus,
   type JianguoyunConnectionCheckResult,
 } from '../api/jianguoyun'
+import HelpButton from '../components/HelpButton.vue'
+import HelpModal from '../components/HelpModal.vue'
 
 const JIANGUOYUN_PORTAL_URL = 'https://www.jianguoyun.com/'
 
@@ -182,20 +182,8 @@ async function handleDisconnect() {
   }
 }
 
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    if (showGuideModal.value) showGuideModal.value = false
-    if (showInfoModal.value) showInfoModal.value = false
-  }
-}
-
 onMounted(() => {
-  window.addEventListener('keydown', handleKeydown)
   void loadStatus()
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown)
 })
 </script>
 
@@ -211,15 +199,7 @@ onUnmounted(() => {
           <div class="title-row">
             <h1>坚果云 WebDAV 认证</h1>
             <span class="status-pill" :class="`is-${statusBadge.tone}`">{{ statusBadge.label }}</span>
-            <button
-              type="button"
-              class="help-icon-btn"
-              aria-label="查看坚果云认证说明"
-              title="查看坚果云认证说明"
-              @click="showInfoModal = true"
-            >
-              <CircleHelp :size="17" />
-            </button>
+            <HelpButton label="查看坚果云认证说明" @click="showInfoModal = true" />
           </div>
         </div>
         <button type="button" class="ghost-btn" :disabled="loading" @click="loadStatus()">
@@ -303,15 +283,12 @@ onUnmounted(() => {
                   第三方应用密码 <span class="req">*</span>
                   <span v-if="status?.hasAppPassword" class="saved-tag">已保存</span>
                 </label>
-                <button
-                  type="button"
-                  class="help-icon-btn"
+                <HelpButton
+                  size="sm"
+                  label="查看坚果云第三方应用密码获取教程"
                   title="如何获取坚果云第三方应用密码"
-                  aria-label="查看坚果云第三方应用密码获取教程"
                   @click="showGuideModal = true"
-                >
-                  <CircleHelp :size="15" />
-                </button>
+                />
               </div>
               <div class="secret-row">
                 <input
@@ -377,98 +354,58 @@ onUnmounted(() => {
       </template>
     </div>
 
-    <Teleport to="body">
-      <div
-        v-if="showGuideModal"
-        class="guide-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="jgy-guide-title"
-        @click.self="showGuideModal = false"
-      >
-        <div class="guide-modal">
-          <header class="guide-header">
-            <div class="guide-title-wrap">
-              <CircleHelp :size="19" class="guide-title-icon" />
-              <h2 id="jgy-guide-title">如何获取坚果云第三方应用密码</h2>
-            </div>
-            <button type="button" class="guide-close-btn" aria-label="关闭教程" @click="showGuideModal = false">
-              <X :size="18" />
-            </button>
-          </header>
+    <HelpModal
+      v-model:open="showGuideModal"
+      title="如何获取坚果云第三方应用密码"
+      close-label="关闭教程"
+    >
+      <p class="guide-intro">
+        坚果云原生支持标准 WebDAV 协议，免费版与付费版均可直接生成第三方应用密码（无需开发者资质或绑定银行卡）。
+      </p>
 
-          <div class="guide-body">
-            <p class="guide-intro">
-              坚果云原生支持标准 WebDAV 协议，免费版与付费版均可直接生成第三方应用密码（无需开发者资质或绑定银行卡）。
-            </p>
-
-            <ol class="guide-steps">
-              <li>
-                <strong>登录坚果云网页端</strong>
-                <p>打开坚果云官网并登录你的坚果云账号。</p>
-                <a :href="JIANGUOYUN_PORTAL_URL" target="_blank" rel="noopener noreferrer" class="guide-link-btn">
-                  <ExternalLink :size="14" />
-                  <span>前往坚果云官网</span>
-                </a>
-              </li>
-              <li>
-                <strong>进入「安全选项」</strong>
-                <p>点击页面右上角你的账户名 → 选择 <strong>【账户信息】</strong> → 切换到 <strong>【安全选项】</strong> 标签页。</p>
-              </li>
-              <li>
-                <strong>生成第三方应用密码</strong>
-                <p>
-                  找到「第三方应用管理」，点击 <strong>【添加应用密码】</strong>，应用名称填写如
-                  <code>knowledge-interview</code>，点击 <strong>【生成密码】</strong> 后复制密码并点完成。
-                </p>
-              </li>
-              <li>
-                <strong>回到本页完成验证与保存</strong>
-                <p>
-                  服务器地址保持 <code>https://dav.jianguoyun.com/dav/</code>，填入你的坚果云账号邮箱和刚刚生成的
-                  <strong>第三方应用密码</strong>，点击「验证并保存连接」即可。
-                </p>
-              </li>
-            </ol>
-          </div>
-
-          <footer class="guide-footer">
-            <button type="button" class="primary-btn" @click="showGuideModal = false">我知道了</button>
-          </footer>
-        </div>
-      </div>
-      <div
-        v-if="showInfoModal"
-        class="guide-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="jgy-info-title"
-        @click.self="showInfoModal = false"
-      >
-        <div class="guide-modal">
-          <header class="guide-header">
-            <div class="guide-title-wrap">
-              <CircleHelp :size="19" class="guide-title-icon" />
-              <h2 id="jgy-info-title">坚果云认证说明</h2>
-            </div>
-            <button type="button" class="guide-close-btn" aria-label="关闭说明" @click="showInfoModal = false">
-              <X :size="18" />
-            </button>
-          </header>
-          <div class="guide-body">
-            <ul class="info-help-list">
-              <li>通过坚果云第三方应用密码接入 WebDAV，配置持久化到数据库，保存前会自动验证账号与工作目录。</li>
-              <li>坚果云 WebDAV 必须使用「第三方应用密码」而非主登录密码。</li>
-              <li>同步工作目录默认初始化在「我的坚果云」下，保存时若目录不存在会自动创建。</li>
-              <li>若后端配置了 <code>JIANGUOYUN_ENCRYPTION_KEY</code>，应用密码将以 AES-256-GCM 加密入库。</li>
-            </ul>
-          </div>
-          <footer class="guide-footer">
-            <button type="button" class="primary-btn" @click="showInfoModal = false">我知道了</button>
-          </footer>
-        </div>
-      </div>
-    </Teleport>
+      <ol class="guide-steps">
+        <li>
+          <strong>登录坚果云网页端</strong>
+          <p>打开坚果云官网并登录你的坚果云账号。</p>
+          <a :href="JIANGUOYUN_PORTAL_URL" target="_blank" rel="noopener noreferrer" class="guide-link-btn">
+            <ExternalLink :size="14" />
+            <span>前往坚果云官网</span>
+          </a>
+        </li>
+        <li>
+          <strong>进入「安全选项」</strong>
+          <p>点击页面右上角你的账户名 → 选择 <strong>【账户信息】</strong> → 切换到 <strong>【安全选项】</strong> 标签页。</p>
+        </li>
+        <li>
+          <strong>生成第三方应用密码</strong>
+          <p>
+            找到「第三方应用管理」，点击 <strong>【添加应用密码】</strong>，应用名称填写如
+            <code>knowledge-interview</code>，点击 <strong>【生成密码】</strong> 后复制密码并点完成。
+          </p>
+        </li>
+        <li>
+          <strong>回到本页完成验证与保存</strong>
+          <p>
+            服务器地址保持 <code>https://dav.jianguoyun.com/dav/</code>，填入你的坚果云账号邮箱和刚刚生成的
+            <strong>第三方应用密码</strong>，点击「验证并保存连接」即可。
+          </p>
+        </li>
+      </ol>
+      <template #footer>
+        <button type="button" class="primary-btn" @click="showGuideModal = false">我知道了</button>
+      </template>
+    </HelpModal>
+    <HelpModal v-model:open="showInfoModal" title="坚果云认证说明">
+      <ul class="info-help-list">
+        <li>通过坚果云第三方应用密码接入 WebDAV，配置持久化到数据库，保存前会自动验证账号与工作目录。</li>
+        <li>坚果云 WebDAV 必须使用「第三方应用密码」而非主登录密码。</li>
+        <li>同步工作目录默认初始化在「我的坚果云」下，保存时若目录不存在会自动创建。</li>
+        <li>若后端配置了 <code>JIANGUOYUN_ENCRYPTION_KEY</code>，应用密码将以 AES-256-GCM 加密入库。</li>
+      </ul>
+      <template #footer>
+        <button type="button" class="primary-btn" @click="showInfoModal = false">我知道了</button>
+      </template>
+    </HelpModal>
   </section>
 </template>
 
@@ -689,26 +626,6 @@ h1 {
   gap: 6px;
 }
 
-.help-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid #cbd5e1;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #2563eb;
-  cursor: pointer;
-  transition: background 0.16s, border-color 0.16s, color 0.16s;
-}
-.help-icon-btn:hover {
-  background: #eef4ff;
-  border-color: #2563eb;
-  color: #1d4ed8;
-}
-
 .req {
   color: #dc2626;
 }
@@ -902,75 +819,6 @@ button:disabled {
   font-size: 11.5px;
 }
 
-.guide-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: rgba(15, 23, 42, 0.48);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-.guide-modal {
-  width: 100%;
-  max-width: 540px;
-  max-height: min(86vh, 680px);
-  background: #ffffff;
-  border: 1px solid #dbe5f3;
-  border-radius: 16px;
-  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.18);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.guide-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 1px solid #e6edf7;
-  background: #f8fafd;
-}
-.guide-title-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.guide-title-icon {
-  color: #2563eb;
-  flex-shrink: 0;
-}
-.guide-header h2 {
-  margin: 0;
-  font-size: 16px;
-  color: #0f172a;
-}
-.guide-close-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: #64748b;
-  cursor: pointer;
-}
-.guide-close-btn:hover {
-  background: #e2e8f0;
-  color: #0f172a;
-}
-.guide-body {
-  padding: 18px 20px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
 .guide-intro {
   margin: 0;
   padding: 10px 12px;
@@ -1020,14 +868,6 @@ button:disabled {
 .guide-link-btn:hover {
   background: #dbeafe;
 }
-.guide-footer {
-  padding: 12px 20px;
-  border-top: 1px solid #e6edf7;
-  display: flex;
-  justify-content: flex-end;
-  background: #f8fafd;
-}
-
 .is-spin {
   animation: jgy-spin 1s linear infinite;
 }
@@ -1050,25 +890,6 @@ button:disabled {
   .is-spin {
     animation: none;
   }
-}
-
-.help-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid #dbe5f3;
-  border-radius: 999px;
-  background: #f8fafc;
-  color: #64748b;
-  cursor: pointer;
-  transition: background 0.16s, color 0.16s, border-color 0.16s;
-}
-.help-icon-btn:hover {
-  background: #eef4ff;
-  border-color: #bfdbfe;
-  color: #2563eb;
 }
 
 .info-help-list {

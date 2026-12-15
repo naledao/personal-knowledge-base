@@ -3,15 +3,13 @@ import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
-  CircleHelp,
-  Cloud,
+ Cloud,
   CloudUpload,
   Database,
   LoaderCircle,
   RefreshCw,
-  X,
 } from '@lucide/vue'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   backupDatabaseToJianguoyun,
@@ -20,6 +18,8 @@ import {
   type JianguoyunAuthStatus,
   type JianguoyunDatabaseBackupResult,
 } from '../api/jianguoyun'
+import HelpButton from '../components/HelpButton.vue'
+import HelpModal from '../components/HelpModal.vue'
 
 const status = ref<JianguoyunAuthStatus | null>(null)
 const loading = ref(true)
@@ -56,12 +56,6 @@ function formatDateTime(iso: string | null | undefined): string {
   }).format(date)
 }
 
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && showHelpModal.value) {
-    showHelpModal.value = false
-  }
-}
-
 async function loadStatus() {
   loading.value = true
   errorMessage.value = ''
@@ -89,12 +83,7 @@ async function handleBackupDatabase() {
 }
 
 onMounted(() => {
-  window.addEventListener('keydown', handleKeydown)
   void loadStatus()
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown)
 })
 </script>
 
@@ -112,15 +101,7 @@ onUnmounted(() => {
             <span v-else class="status-pill" :class="status?.connected ? 'is-ok' : 'is-idle'">
               {{ status?.connected ? '坚果云已连接' : '未连接坚果云' }}
             </span>
-            <button
-              type="button"
-              class="help-icon-btn"
-              aria-label="查看数据库备份说明"
-              title="查看数据库备份说明"
-              @click="showHelpModal = true"
-            >
-              <CircleHelp :size="17" />
-            </button>
+            <HelpButton label="查看数据库备份说明" @click="showHelpModal = true" />
           </div>
         </div>
         <button type="button" class="ghost-btn" :disabled="loading || backingUp" @click="loadStatus">
@@ -198,37 +179,17 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <Teleport to="body">
-      <div
-        v-if="showHelpModal"
-        class="help-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="db-backup-help-title"
-        @click.self="showHelpModal = false"
-      >
-        <div class="help-modal">
-          <header class="help-header">
-            <div class="help-title-wrap">
-              <CircleHelp :size="18" class="help-title-icon" />
-              <h2 id="db-backup-help-title">数据库备份说明</h2>
-            </div>
-            <button type="button" class="help-close-btn" aria-label="关闭说明" @click="showHelpModal = false">
-              <X :size="18" />
-            </button>
-          </header>
-          <ul class="help-list">
-            <li>将当前 MySQL 数据库的全部表结构与数据导出为 SQL 文件，并自动上传至坚果云。</li>
-            <li>每次备份会自动生成带时间戳的 <code>.sql</code> 文件（包含建表语句与全部记录），不会覆盖历史备份。</li>
-            <li>备份子目录为相对于坚果云工作目录的路径，默认保存至 <code>backups/database</code>。</li>
-            <li>未连接坚果云时，请先前往「坚果云认证」完成连接配置。</li>
-          </ul>
-          <footer class="help-footer">
-            <button type="button" class="primary-btn" @click="showHelpModal = false">我知道了</button>
-          </footer>
-        </div>
-      </div>
-    </Teleport>
+    <HelpModal v-model:open="showHelpModal" title="数据库备份说明">
+      <ul class="help-list">
+        <li>将当前 MySQL 数据库的全部表结构与数据导出为 SQL 文件，并自动上传至坚果云。</li>
+        <li>每次备份会自动生成带时间戳的 <code>.sql</code> 文件（包含建表语句与全部记录），不会覆盖历史备份。</li>
+        <li>备份子目录为相对于坚果云工作目录的路径，默认保存至 <code>backups/database</code>。</li>
+        <li>未连接坚果云时，请先前往「坚果云认证」完成连接配置。</li>
+      </ul>
+      <template #footer>
+        <button type="button" class="primary-btn" @click="showHelpModal = false">我知道了</button>
+      </template>
+    </HelpModal>
   </section>
 </template>
 
@@ -310,25 +271,6 @@ h1 {
 .status-pill.is-idle {
   background: #f1f5f9;
   color: #475569;
-}
-
-.help-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid #dbe5f3;
-  border-radius: 999px;
-  background: #f8fafc;
-  color: #64748b;
-  cursor: pointer;
-  transition: background 0.16s, color 0.16s, border-color 0.16s;
-}
-.help-icon-btn:hover {
-  background: #eef4ff;
-  border-color: #bfdbfe;
-  color: #2563eb;
 }
 
 .ghost-btn {
@@ -529,68 +471,6 @@ code.meta-value,
   align-items: center;
 }
 
-.help-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1200;
-  background: rgba(15, 23, 42, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-.help-modal {
-  width: 100%;
-  max-width: 460px;
-  background: #ffffff;
-  border-radius: 16px;
-  border: 1px solid #dbe5f3;
-  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.22);
-  overflow: hidden;
-}
-
-.help-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.help-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.help-title-icon {
-  color: #2563eb;
-}
-
-.help-header h2 {
-  margin: 0;
-  font-size: 16px;
-  color: #0f172a;
-}
-
-.help-close-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #64748b;
-  cursor: pointer;
-}
-.help-close-btn:hover {
-  background: #f1f5f9;
-  color: #0f172a;
-}
-
 .help-list {
   margin: 0;
   padding: 16px 20px 16px 36px;
@@ -599,13 +479,6 @@ code.meta-value,
   font-size: 13.5px;
   color: #334155;
   line-height: 1.65;
-}
-
-.help-footer {
-  display: flex;
-  justify-content: flex-end;
-  padding: 12px 20px 16px;
-  border-top: 1px solid #f1f5f9;
 }
 
 .is-spin {
