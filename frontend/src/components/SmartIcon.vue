@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { Icon } from '@iconify/vue'
 import {
   Activity, Binary, Blocks, BookMarked, Box, BrainCircuit, Braces, Bug,
@@ -7,37 +7,37 @@ import {
   HardDrive, Layers3, Lightbulb, Network, Package, PanelsTopLeft,
   RadioTower, Server, ShieldCheck, Terminal, Workflow,
 } from '@lucide/vue'
-import linuxIcon from '@iconify-icons/devicon/linux'
-import ubuntuIcon from '@iconify-icons/devicon/ubuntu'
-import javaIcon from '@iconify-icons/devicon/java'
-import springIcon from '@iconify-icons/devicon/spring'
-import dockerIcon from '@iconify-icons/devicon/docker'
-import kubernetesIcon from '@iconify-icons/devicon/kubernetes'
-import mysqlIcon from '@iconify-icons/devicon/mysql'
-import redisIcon from '@iconify-icons/devicon/redis'
-import postgresqlIcon from '@iconify-icons/devicon/postgresql'
-import mongodbIcon from '@iconify-icons/devicon/mongodb'
-import nginxIcon from '@iconify-icons/devicon/nginx'
-import vueIcon from '@iconify-icons/devicon/vuejs'
-import nodeIcon from '@iconify-icons/devicon/nodejs'
-import typescriptIcon from '@iconify-icons/devicon/typescript'
-import javascriptIcon from '@iconify-icons/devicon/javascript'
-import gitIcon from '@iconify-icons/devicon/git'
-import githubIcon from '@iconify-icons/devicon/github'
-import goIcon from '@iconify-icons/devicon/go'
-import pythonIcon from '@iconify-icons/devicon/python'
-import reactIcon from '@iconify-icons/devicon/react'
-import rabbitmqIcon from '@iconify-icons/devicon/rabbitmq'
-import kafkaIcon from '@iconify-icons/devicon/apachekafka'
-import elasticsearchIcon from '@iconify-icons/devicon/elasticsearch'
-import mavenIcon from '@iconify-icons/devicon/maven'
-import gradleIcon from '@iconify-icons/devicon/gradle'
-import tomcatIcon from '@iconify-icons/devicon/tomcat'
-import jenkinsIcon from '@iconify-icons/devicon/jenkins'
-import hadoopIcon from '@iconify-icons/devicon/hadoop'
-import prometheusIcon from '@iconify-icons/devicon/prometheus'
-import grafanaIcon from '@iconify-icons/devicon/grafana'
-import bashIcon from '@iconify-icons/devicon/bash'
+const linuxIcon = () => import('@iconify-icons/devicon/linux')
+const ubuntuIcon = () => import('@iconify-icons/devicon/ubuntu')
+const javaIcon = () => import('@iconify-icons/devicon/java')
+const springIcon = () => import('@iconify-icons/devicon/spring')
+const dockerIcon = () => import('@iconify-icons/devicon/docker')
+const kubernetesIcon = () => import('@iconify-icons/devicon/kubernetes')
+const mysqlIcon = () => import('@iconify-icons/devicon/mysql')
+const redisIcon = () => import('@iconify-icons/devicon/redis')
+const postgresqlIcon = () => import('@iconify-icons/devicon/postgresql')
+const mongodbIcon = () => import('@iconify-icons/devicon/mongodb')
+const nginxIcon = () => import('@iconify-icons/devicon/nginx')
+const vueIcon = () => import('@iconify-icons/devicon/vuejs')
+const nodeIcon = () => import('@iconify-icons/devicon/nodejs')
+const typescriptIcon = () => import('@iconify-icons/devicon/typescript')
+const javascriptIcon = () => import('@iconify-icons/devicon/javascript')
+const gitIcon = () => import('@iconify-icons/devicon/git')
+const githubIcon = () => import('@iconify-icons/devicon/github')
+const goIcon = () => import('@iconify-icons/devicon/go')
+const pythonIcon = () => import('@iconify-icons/devicon/python')
+const reactIcon = () => import('@iconify-icons/devicon/react')
+const rabbitmqIcon = () => import('@iconify-icons/devicon/rabbitmq')
+const kafkaIcon = () => import('@iconify-icons/devicon/apachekafka')
+const elasticsearchIcon = () => import('@iconify-icons/devicon/elasticsearch')
+const mavenIcon = () => import('@iconify-icons/devicon/maven')
+const gradleIcon = () => import('@iconify-icons/devicon/gradle')
+const tomcatIcon = () => import('@iconify-icons/devicon/tomcat')
+const jenkinsIcon = () => import('@iconify-icons/devicon/jenkins')
+const hadoopIcon = () => import('@iconify-icons/devicon/hadoop')
+const prometheusIcon = () => import('@iconify-icons/devicon/prometheus')
+const grafanaIcon = () => import('@iconify-icons/devicon/grafana')
+const bashIcon = () => import('@iconify-icons/devicon/bash')
 
 const props = withDefaults(defineProps<{
   text: string
@@ -48,7 +48,7 @@ const props = withDefaults(defineProps<{
   size: 22,
 })
 
-// 优先匹配真实技术 Logo；使用静态导入，确保 Android 离线也能显示。
+// 优先匹配真实技术 Logo；按需加载本地模块，不依赖第三方图标服务。
 const technologyRules = [
   { pattern: /typescript|type\s*script|\bts\b/i, icon: typescriptIcon },
   { pattern: /javascript|java\s*script|\bjs\b|ecmascript/i, icon: javascriptIcon },
@@ -145,12 +145,29 @@ const resolved = computed(() => {
   const secondarySemantic = findSemantic(props.secondaryText)
   return { logo: null, symbol: secondarySemantic ?? fallbackIcons[hash.value % fallbackIcons.length]! }
 })
+
+// 仅加载当前命中的品牌图标，避免首页打包所有 SVG 数据。
+const logoData = shallowRef<Awaited<ReturnType<typeof linuxIcon>>['default'] | null>(null)
+const fallbackSymbol = computed(() => fallbackIcons[hash.value % fallbackIcons.length]!)
+
+watch(() => resolved.value.logo, async (load, _previous, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  logoData.value = null
+  if (!load) return
+  try {
+    const module = await load()
+    if (active) logoData.value = module.default
+  } catch {
+    // 本地资源暂不可用时保留线条图标，避免出现空白或未处理的异常。
+  }
+}, { immediate: true })
 </script>
 
 <template>
   <span class="smart-icon" :style="{ backgroundColor: palette.background, color: palette.color }" aria-hidden="true">
-    <Icon v-if="resolved.logo" :icon="resolved.logo" :width="size" :height="size" />
-    <component :is="resolved.symbol" v-else :size="size" :stroke-width="1.9" />
+    <Icon v-if="logoData" :icon="logoData" :width="size" :height="size" />
+    <component :is="resolved.symbol ?? fallbackSymbol" v-else :size="size" :stroke-width="1.9" />
   </span>
 </template>
 
