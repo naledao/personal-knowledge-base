@@ -54,7 +54,7 @@ class McpEndpointIntegrationTests {
         @Test
         void handshakeAndGetMethodNotAllowedSucceedWithoutBlocking() throws Exception {
             jdbc.update("UPDATE knowledge_mcp_setup SET revision=0, active_revision=NULL, draft_json=NULL, "
-                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL, answer_skill_code='eli5', answer_mode='standard', answer_prompt=NULL");
+                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL, answer_skill_code='eli5', answer_mode='standard', answer_prompt=NULL, organize_preference=NULL");
             verifyMcpHandshake(port, apiKey, false);
         }
     }
@@ -65,7 +65,7 @@ class McpEndpointIntegrationTests {
         @Test
         void handshakeAndGetMethodNotAllowedSucceedWithoutBlocking() throws Exception {
             jdbc.update("UPDATE knowledge_mcp_setup SET revision=0, active_revision=NULL, draft_json=NULL, "
-                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL, answer_skill_code='eli5', answer_mode='standard', answer_prompt=NULL");
+                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL, answer_skill_code='eli5', answer_mode='standard', answer_prompt=NULL, organize_preference=NULL");
             verifyMcpHandshake(port, apiKey, true);
         }
     }
@@ -161,7 +161,8 @@ class McpEndpointIntegrationTests {
 
         JsonNode status = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_status", "{}"));
         assertThat(status.path("status").asText()).isEqualTo("NOT_STARTED");
-        assertThat(status.path("fields").size()).isEqualTo(9);
+        assertThat(status.path("fields").size()).isEqualTo(10);
+        assertThat(status.path("fields").toString()).contains("organizePreference", "独立追问单独成条");
         assertThat(status.path("availableAnswerSkills").toString()).contains("eli5", "structured");
         JsonNode draft = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_save_step",
                 """
@@ -359,6 +360,42 @@ class McpEndpointIntegrationTests {
                 """.formatted(disable.path("revision").asLong())));
         assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString())
                 .contains("MAIN_ANSWER_CUSTOM_ONLY", "关闭辅助 Skill").doesNotContain("HTML artifact");
+
+        // 整理偏好是独立配置，确认前不生效，两种 MCP 入口读取同一份生效配置。
+        String defaultOrganize = tool(mcpUri, authHeader, sessionId, "get_knowledge_organize_rules", "{}").toString();
+        assertThat(defaultOrganize).contains("独立追问单独成条", "自包含浅色 IDE 风格代码卡片", "实际保存位置");
+        long orgBase = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_status", "{}"))
+                .path("revision").asLong();
+        JsonNode orgDraft = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_save_step",
+                """
+                {"expectedRevision":%d,"field":"organizePreference","operation":"set","value":"ORG_PREF_ONLY"}
+                """.formatted(orgBase)));
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_knowledge_organize_rules", "{}").toString())
+                .doesNotContain("ORG_PREF_ONLY");
+        payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_finish",
+                """
+                {"expectedRevision":%d,"requestId":"organize-preference"}
+                """.formatted(orgDraft.path("revision").asLong())));
+        JsonNode rulesWithPref = tool(mcpUri, authHeader, sessionId, "get_knowledge_organize_rules", "{}");
+        assertThat(rulesWithPref.toString()).contains("ORG_PREF_ONLY", "本次明确指定的要求优先于默认值");
+        assertThat(json(postMcp(mcpUri, authHeader, freshSession,
+                """
+                {"jsonrpc":"2.0","id":69,"method":"prompts/get","params":{"name":"organize_knowledge","arguments":{}}}
+                """)).path("result").path("messages").get(0).path("content").path("text").asText())
+                .isEqualTo(rulesWithPref.path("content").get(0).path("text").asText());
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString())
+                .contains("MAIN_ANSWER_CUSTOM_ONLY").doesNotContain("ORG_PREF_ONLY");
+
+        JsonNode resetOrganize = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_save_step",
+                """
+                {"expectedRevision":%d,"field":"organizePreference","operation":"clear"}
+                """.formatted(orgBase + 2)));
+        payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_finish",
+                """
+                {"expectedRevision":%d,"requestId":"reset-organize-preference"}
+                """.formatted(resetOrganize.path("revision").asLong())));
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_knowledge_organize_rules", "{}").toString())
+                .isEqualTo(defaultOrganize);
 
         // 两种协议下均校验工具调用与标准提示词调用，确保兼容仅支持 Tools 的客户端。
         HttpResponse<String> rulesResponse = postMcp(mcpUri, authHeader, sessionId,

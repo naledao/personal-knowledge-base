@@ -132,7 +132,7 @@ class KnowledgeStudyGuidanceToolsTests {
         ConfigStudyProfileRepository profileRepo = new ConfigStudyProfileRepository(new StudyGuidanceProperties());
         var setup = org.mockito.Mockito.mock(com.example.backend.knowledge.setup.domain.McpSetupRepository.class);
         org.mockito.Mockito.when(setup.read()).thenReturn(
-                new com.example.backend.knowledge.setup.domain.McpSetupState(0, 1, 1L, null, null, null, "eli5", "standard", null));
+                new com.example.backend.knowledge.setup.domain.McpSetupState(0, 1, 1L, null, null, null, "eli5", "standard", null, null));
         StudyGuidanceApplicationService appService = new StudyGuidanceApplicationService(
                 profileRepo, drawDomainService, templateLoader, categoryRepo, topicRepo, searchService,
                 testAnswerSkills(), setup);

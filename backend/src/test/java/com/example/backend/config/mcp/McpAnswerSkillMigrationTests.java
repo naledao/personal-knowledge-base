@@ -41,6 +41,7 @@ class McpAnswerSkillMigrationTests {
                     assertThat(result.getString("answer_skill_code")).isEqualTo("eli5");
                     assertThat(result.getString("answer_mode")).isEqualTo("standard");
                     assertThat(result.getString("answer_prompt")).isNull();
+                    assertThat(result.getString("organize_preference")).isNull();
                 }
             } finally {
                 admin.execute("DROP DATABASE " + schema);

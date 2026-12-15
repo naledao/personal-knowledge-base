@@ -1,5 +1,6 @@
 package com.example.backend.knowledge.setup.application;
 
+import com.example.backend.knowledge.organization.application.KnowledgeOrganizePreference;
 import com.example.backend.knowledge.setup.domain.McpSetupException;
 import com.example.backend.knowledge.setup.domain.McpSetupRepository;
 import com.example.backend.knowledge.setup.domain.McpSetupState;
@@ -28,16 +29,19 @@ public class McpSetupService {
     private final StudyProfileManagementService profiles;
 
     private final StudyAnswerSkills answerSkills;
+    private final KnowledgeOrganizePreference organizePreference;
 
     public McpSetupService(McpSetupRepository repository, StudyProfileManagementService profiles,
-            StudyAnswerSkills answerSkills) {
+            StudyAnswerSkills answerSkills, KnowledgeOrganizePreference organizePreference) {
         this.repository = repository;
         this.profiles = profiles;
         this.answerSkills = answerSkills;
+        this.organizePreference = organizePreference;
     }
 
     public record Draft(long baseRevision, StudyProfileDetail defaultBaseline, StudyProfileDetail targetBaseline,
-            StudyProfileDetail candidate, String answerSkillCode, String answerMode, String answerPrompt) { }
+            StudyProfileDetail candidate, String answerSkillCode, String answerMode, String answerPrompt,
+            String organizePreference) { }
 
     public record Field(String id, String title, String description, boolean required,
             List<String> allowedValues, Object currentValue, Object proposedValue, String state) { }
@@ -66,7 +70,7 @@ public class McpSetupService {
         Draft draft = readDraft(state);
         if (draft == null) {
             draft = new Draft(baseRevision(state), current, current, current, answerSkills.effectiveCode(state.answerSkillCode()),
-                    currentAnswerMode(state), currentAnswerPrompt(state));
+                    currentAnswerMode(state), currentAnswerPrompt(state), currentOrganizePreference(state));
         }
         if (field == null || operation == null) {
             throw invalid("必须指定字段和操作");
@@ -75,14 +79,25 @@ public class McpSetupService {
         String selectedSkill = draft.answerSkillCode() == null ? activeSkill : draft.answerSkillCode();
         String selectedMode = draft.answerMode() == null ? currentAnswerMode(state) : draft.answerMode();
         String selectedPrompt = draft.answerPrompt() == null ? currentAnswerPrompt(state) : draft.answerPrompt();
-        for (Field setting : fields(current, draft.candidate(), activeSkill, selectedSkill, state, selectedMode, selectedPrompt)) {
+        String selectedOrganize = selectedOrganizePreference(state, draft);
+        for (Field setting : fields(current, draft.candidate(), activeSkill, selectedSkill, state, selectedMode,
+                selectedPrompt, selectedOrganize)) {
             if (setting.id().equals(field) && setting.required() && ("skip".equals(operation) || "clear".equals(operation))) {
                 throw invalid(field + " 为必填项");
             }
         }
         StudyProfileDetail candidate = draft.candidate();
         StudyProfileDetail baseline = draft.targetBaseline();
-        if ("answerMode".equals(field)) {
+        if ("organizePreference".equals(field)) {
+            selectedOrganize = switch (operation) {
+                case "set" -> text(value, field);
+                case "use_current" -> currentOrganizePreference(state);
+                case "clear" -> "";
+                case "skip" -> selectedOrganize;
+                default -> throw invalid("未知整理偏好操作：" + operation);
+            };
+            validateOrganizePreference(selectedOrganize);
+        } else if ("answerMode".equals(field)) {
             selectedMode = switch (operation) {
                 case "set" -> required(value, field);
                 case "use_current" -> currentAnswerMode(state);
@@ -133,7 +148,7 @@ public class McpSetupService {
             validate(candidate, true);
         }
         Draft updated = new Draft(draft.baseRevision(), draft.defaultBaseline(), baseline, candidate, selectedSkill,
-                selectedMode, selectedPrompt);
+                selectedMode, selectedPrompt, selectedOrganize);
         if (!repository.saveDraft(expectedRevision, writeDraft(updated))) {
             throw conflict();
         }
@@ -192,7 +207,9 @@ public class McpSetupService {
         } else if (!target.isDefault()) {
             profiles.setDefault(normalized.profileCode());
         }
-        if (!repository.complete(expectedRevision, key, selectedSkill, selectedMode, selectedPrompt)) {
+        String selectedOrganize = selectedOrganizePreference(state, draft);
+        validateOrganizePreference(selectedOrganize);
+        if (!repository.complete(expectedRevision, key, selectedSkill, selectedMode, selectedPrompt, selectedOrganize)) {
             throw conflict();
         }
         return new FinishResult("COMPLETED", true, expectedRevision + 1);
@@ -248,7 +265,8 @@ public class McpSetupService {
         String proposedMode = draft == null || draft.answerMode() == null ? currentAnswerMode(state) : draft.answerMode();
         String proposedPrompt = draft == null || draft.answerPrompt() == null ? currentAnswerPrompt(state) : draft.answerPrompt();
         return new SetupView(state.status(), state.completed(), state.schemaVersion(), state.revision(), state.activeRevision(),
-                draft != null, fields(current, proposed, activeSkill, proposedSkill, state, proposedMode, proposedPrompt),
+                draft != null, fields(current, proposed, activeSkill, proposedSkill, state, proposedMode, proposedPrompt,
+                        selectedOrganizePreference(state, draft)),
                 missing(proposed, proposedMode, proposedPrompt), available.stream()
                         .map(profile -> new ProfileOption(profile.profileCode(), profile.name(), profile.isDefault(),
                                 profile.scopeSource(), profile.topics().size()))
@@ -256,7 +274,8 @@ public class McpSetupService {
     }
 
     private List<Field> fields(StudyProfileDetail current, StudyProfileDetail proposed,
-            String activeSkill, String proposedSkill, McpSetupState state, String proposedMode, String proposedPrompt) {
+            String activeSkill, String proposedSkill, McpSetupState state, String proposedMode, String proposedPrompt,
+            String proposedOrganize) {
         return List.of(
                 field("profileCode", "默认学习画像", "选择已有画像、沿用默认画像或指定新标识", true, List.of(), current.profileCode(), proposed.profileCode()),
                 field("name", "画像名称", "新建画像时需要提供显示名称", true, List.of(), current.name(), proposed.name()),
@@ -270,7 +289,10 @@ public class McpSetupService {
                 field("answerPrompt", "自定义主回答提示词", "仅在选择自定义主回答模式时生效", "custom".equals(proposedMode),
                         List.of(), currentAnswerPrompt(state), proposedPrompt),
                 field("answerSkill", "辅助 Skill", "只补充主回答，可选关闭，不改变主回答模式", true,
-                        answerSkills.list().stream().map(StudyAnswerSkills.Summary::code).toList(), activeSkill, proposedSkill));
+                        answerSkills.list().stream().map(StudyAnswerSkills.Summary::code).toList(), activeSkill, proposedSkill),
+                field("organizePreference", "知识库整理偏好", "可改整理范围、归档、条目类型、标签及正文偏好；清空自定义即恢复项目默认",
+                        false, List.of(), organizePreference.resolve(currentOrganizePreference(state)),
+                        organizePreference.resolve(proposedOrganize)));
     }
 
     private static Field field(String id, String title, String description, boolean required,
@@ -278,6 +300,20 @@ public class McpSetupService {
         boolean empty = "".equals(proposed) || List.of().equals(proposed);
         String state = empty && required ? "MISSING" : java.util.Objects.equals(current, proposed) ? "UNCHANGED" : "CHANGED";
         return new Field(id, title, description, required, allowed, current, proposed, state);
+    }
+
+    private static String currentOrganizePreference(McpSetupState state) {
+        return state.organizePreference() == null ? "" : state.organizePreference();
+    }
+
+    private static String selectedOrganizePreference(McpSetupState state, Draft draft) {
+        return draft == null || draft.organizePreference() == null ? currentOrganizePreference(state) : draft.organizePreference();
+    }
+
+    private static void validateOrganizePreference(String preference) {
+        if (preference.length() > 4000) {
+            throw invalid("知识库整理偏好不能超过 4000 字符");
+        }
     }
 
     private static String currentAnswerMode(McpSetupState state) {
