@@ -54,7 +54,7 @@ class McpEndpointIntegrationTests {
         @Test
         void handshakeAndGetMethodNotAllowedSucceedWithoutBlocking() throws Exception {
             jdbc.update("UPDATE knowledge_mcp_setup SET revision=0, active_revision=NULL, draft_json=NULL, "
-                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL, answer_skill_code='eli5'");
+                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL, answer_skill_code='eli5', answer_mode='standard', answer_prompt=NULL");
             verifyMcpHandshake(port, apiKey, false);
         }
     }
@@ -65,7 +65,7 @@ class McpEndpointIntegrationTests {
         @Test
         void handshakeAndGetMethodNotAllowedSucceedWithoutBlocking() throws Exception {
             jdbc.update("UPDATE knowledge_mcp_setup SET revision=0, active_revision=NULL, draft_json=NULL, "
-                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL, answer_skill_code='eli5'");
+                    + "committed_draft_revision=NULL, committed_request_id=NULL, completed_at=NULL, answer_skill_code='eli5', answer_mode='standard', answer_prompt=NULL");
             verifyMcpHandshake(port, apiKey, true);
         }
     }
@@ -161,7 +161,7 @@ class McpEndpointIntegrationTests {
 
         JsonNode status = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_status", "{}"));
         assertThat(status.path("status").asText()).isEqualTo("NOT_STARTED");
-        assertThat(status.path("fields").size()).isEqualTo(7);
+        assertThat(status.path("fields").size()).isEqualTo(9);
         assertThat(status.path("availableAnswerSkills").toString()).contains("eli5", "structured");
         JsonNode draft = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_save_step",
                 """
@@ -185,7 +185,9 @@ class McpEndpointIntegrationTests {
         JsonNode initialSkill = payload(tool(mcpUri, authHeader, sessionId, "get_answer_skill", "{}"));
         assertThat(initialSkill.path("skill").path("code").asText()).isEqualTo("eli5");
         assertThat(initialSkill.path("original").asText()).contains("name: eli5", "HTML artifact");
-        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString()).contains("HTML artifact");
+        String defaultRules = tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString();
+        assertThat(defaultRules).contains("先在聊天正文里直接给出独立且完整的答案", "HTML artifact", "standard");
+        assertThat(defaultRules.indexOf("## 主回答优先")).isLessThan(defaultRules.indexOf("HTML artifact"));
         assertThat(tool(mcpUri, authHeader, sessionId, "list_answer_skills", "{}").toString()).contains("eli5", "structured");
 
         JsonNode edited = payload(tool(mcpUri, authHeader, sessionId, "mcp_setup_save_step",
@@ -315,6 +317,49 @@ class McpEndpointIntegrationTests {
                 {"jsonrpc":"2.0","id":67,"method":"prompts/get","params":{"name":"explain_answer","arguments":{}}}
                 """)).path("result").toString()).contains("四步", "PATCH_ONLY_EXPLAIN_STYLE");
 
+        // 只改正文模式和提示词时，辅助 Skill 继续保持原来的 structured。
+        JsonNode answerStatus = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_status", "{}"));
+        long answerBase = answerStatus.path("revision").asLong();
+        assertThat(answerStatus.path("availableAnswerModes").toString()).contains("standard", "concise", "detailed", "custom");
+        JsonNode customMode = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_save_step",
+                """
+                {"expectedRevision":%d,"field":"answerMode","operation":"set","value":"custom"}
+                """.formatted(answerBase)));
+        assertThat(customMode.path("missingFields").toString()).contains("answerPrompt");
+        assertThat(tool(mcpUri, authHeader, freshSession, "mcp_setup_finish",
+                """
+                {"expectedRevision":%d,"requestId":"missing-main-prompt"}
+                """.formatted(answerBase + 1)).toString()).contains("SETUP_INVALID", "answerPrompt");
+        JsonNode customPrompt = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_save_step",
+                """
+                {"expectedRevision":%d,"field":"answerPrompt","operation":"set","value":"MAIN_ANSWER_CUSTOM_ONLY"}
+                """.formatted(answerBase + 1)));
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString())
+                .contains("standard").doesNotContain("MAIN_ANSWER_CUSTOM_ONLY");
+        payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_finish",
+                """
+                {"expectedRevision":%d,"requestId":"main-answer-custom"}
+                """.formatted(customPrompt.path("revision").asLong())));
+        String customRules = tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString();
+        assertThat(customRules).contains("MAIN_ANSWER_CUSTOM_ONLY", "先在聊天正文里直接给出独立且完整的答案", "structured");
+        assertThat(customRules.indexOf("MAIN_ANSWER_CUSTOM_ONLY")).isLessThan(customRules.indexOf("## 可选补充"));
+        assertThat(json(postMcp(mcpUri, authHeader, freshSession,
+                """
+                {"jsonrpc":"2.0","id":68,"method":"prompts/get","params":{"name":"explain_answer","arguments":{}}}
+                """)).path("result").toString()).contains("MAIN_ANSWER_CUSTOM_ONLY", "## 主回答优先");
+
+        // 关闭辅助不会改写已生效的主回答提示词。
+        JsonNode disable = payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_save_step",
+                """
+                {"expectedRevision":%d,"field":"answerSkill","operation":"set","value":"none"}
+                """.formatted(answerBase + 3)));
+        payload(tool(mcpUri, authHeader, freshSession, "mcp_setup_finish",
+                """
+                {"expectedRevision":%d,"requestId":"disable-aux"}
+                """.formatted(disable.path("revision").asLong())));
+        assertThat(tool(mcpUri, authHeader, sessionId, "get_answer_explain_rules", "{}").toString())
+                .contains("MAIN_ANSWER_CUSTOM_ONLY", "关闭辅助 Skill").doesNotContain("HTML artifact");
+
         // 两种协议下均校验工具调用与标准提示词调用，确保兼容仅支持 Tools 的客户端。
         HttpResponse<String> rulesResponse = postMcp(mcpUri, authHeader, sessionId,
                 """
@@ -342,7 +387,7 @@ class McpEndpointIntegrationTests {
                 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_answer_explain_rules","arguments":{}}}
                 """);
         assertThat(explainToolResult.statusCode()).isEqualTo(HttpStatus.OK.value());
-        assertThat(explainToolResult.body()).contains("java-fullstack-interview", "Java 生态", "直觉类比");
+        assertThat(explainToolResult.body()).contains("java-fullstack-interview", "Java 生态", "主回答优先", "关闭辅助 Skill");
 
         HttpResponse<String> profilesToolResult = postMcp(mcpUri, authHeader, sessionId,
                 """
@@ -363,7 +408,7 @@ class McpEndpointIntegrationTests {
                 {"jsonrpc":"2.0","id":10,"method":"prompts/get","params":{"name":"explain_answer","arguments":{}}}
                 """);
         assertThat(explainPromptResult.statusCode()).isEqualTo(HttpStatus.OK.value());
-        assertThat(explainPromptResult.body()).contains("java-fullstack-interview", "直觉类比");
+        assertThat(explainPromptResult.body()).contains("java-fullstack-interview", "主回答优先", "MAIN_ANSWER_CUSTOM_ONLY");
     }
 
     private static JsonNode tool(URI uri, String authorization, String sessionId, String name, String args)

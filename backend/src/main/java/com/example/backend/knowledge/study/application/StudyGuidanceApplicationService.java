@@ -120,8 +120,13 @@ public class StudyGuidanceApplicationService {
                 : profile.explainStyleRule();
         String scopeSummary = buildScopeSummary(profile);
 
-        var skill = getAnswerSkill(null);
+        var settings = setupRepository.read();
+        var mode = StudyAnswerMode.effective(settings.answerMode(), settings.answerPrompt());
+        var skill = answerSkills.get(answerSkills.effectiveCode(settings.answerSkillCode()));
         return templateLoader.explainRulesTemplate()
+                .replace("{{answerModeName}}", mode.label())
+                .replace("{{answerModeCode}}", mode.code())
+                .replace("{{answerModeInstructions}}", mode.instruction())
                 .replace("{{answerSkillName}}", skill.skill().name())
                 .replace("{{answerSkillCode}}", skill.skill().code())
                 .replace("{{answerSkillInstructions}}", skill.instructions())
@@ -129,7 +134,9 @@ public class StudyGuidanceApplicationService {
                 .replace("{{profileCode}}", profile.profileCode())
                 .replace("{{techStackRule}}", techStack)
                 .replace("{{explainStyleRule}}", explainStyle)
-                .replace("{{scopeSummary}}", scopeSummary);
+                .replace("{{scopeSummary}}", scopeSummary)
+                .replace("{{answerCustomPrompt}}", mode == StudyAnswerMode.CUSTOM
+                        ? settings.answerPrompt() : "未额外指定，按上面的主回答模式执行。");
     }
 
     /** 查询发布目录，可供只支持 MCP Tools 的 Agent 发现。 */

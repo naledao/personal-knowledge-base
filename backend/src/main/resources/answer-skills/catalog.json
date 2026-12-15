@@ -14,5 +14,13 @@
     "resource": "answer-skills/structured.md",
     "source": null,
     "frontMatter": false
+  },
+  {
+    "code": "none",
+    "name": "关闭辅助 Skill",
+    "description": "只提供主回答，不额外使用辅助 Skill。",
+    "resource": "answer-skills/none.md",
+    "source": null,
+    "frontMatter": false
   }
 ]

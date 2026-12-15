@@ -39,6 +39,8 @@ class McpAnswerSkillMigrationTests {
                     assertThat(result.getLong("active_revision")).isEqualTo(7);
                     assertThat(result.getString("draft_json")).isEqualTo("{\"baseRevision\":7}");
                     assertThat(result.getString("answer_skill_code")).isEqualTo("eli5");
+                    assertThat(result.getString("answer_mode")).isEqualTo("standard");
+                    assertThat(result.getString("answer_prompt")).isNull();
                 }
             } finally {
                 admin.execute("DROP DATABASE " + schema);

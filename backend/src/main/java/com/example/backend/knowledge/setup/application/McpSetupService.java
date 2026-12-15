@@ -3,6 +3,7 @@ package com.example.backend.knowledge.setup.application;
 import com.example.backend.knowledge.setup.domain.McpSetupException;
 import com.example.backend.knowledge.setup.domain.McpSetupRepository;
 import com.example.backend.knowledge.setup.domain.McpSetupState;
+import com.example.backend.knowledge.study.application.StudyAnswerMode;
 import com.example.backend.knowledge.study.application.StudyAnswerSkills;
 import com.example.backend.knowledge.study.application.StudyProfileManagementService;
 import com.example.backend.knowledge.study.application.StudyProfileManagementService.SaveStudyProfileCommand;
@@ -36,7 +37,7 @@ public class McpSetupService {
     }
 
     public record Draft(long baseRevision, StudyProfileDetail defaultBaseline, StudyProfileDetail targetBaseline,
-            StudyProfileDetail candidate, String answerSkillCode) { }
+            StudyProfileDetail candidate, String answerSkillCode, String answerMode, String answerPrompt) { }
 
     public record Field(String id, String title, String description, boolean required,
             List<String> allowedValues, Object currentValue, Object proposedValue, String state) { }
@@ -45,7 +46,8 @@ public class McpSetupService {
 
     public record SetupView(String status, boolean setupCompleted, int schemaVersion, long revision, Long activeRevision,
             boolean hasDraft, List<Field> fields, List<String> missingFields,
-            List<ProfileOption> availableProfiles, List<StudyAnswerSkills.Summary> availableAnswerSkills) { }
+            List<ProfileOption> availableProfiles, List<StudyAnswerSkills.Summary> availableAnswerSkills,
+            List<StudyAnswerMode.Option> availableAnswerModes) { }
 
     public record FinishResult(String status, boolean setupCompleted, long activeRevision) { }
 
@@ -63,21 +65,44 @@ public class McpSetupService {
         StudyProfileDetail current = currentDefault(available);
         Draft draft = readDraft(state);
         if (draft == null) {
-            draft = new Draft(baseRevision(state), current, current, current, answerSkills.effectiveCode(state.answerSkillCode()));
+            draft = new Draft(baseRevision(state), current, current, current, answerSkills.effectiveCode(state.answerSkillCode()),
+                    currentAnswerMode(state), currentAnswerPrompt(state));
         }
         if (field == null || operation == null) {
             throw invalid("必须指定字段和操作");
         }
         String activeSkill = answerSkills.effectiveCode(state.answerSkillCode());
         String selectedSkill = draft.answerSkillCode() == null ? activeSkill : draft.answerSkillCode();
-        for (Field setting : fields(current, draft.candidate(), activeSkill, selectedSkill)) {
+        String selectedMode = draft.answerMode() == null ? currentAnswerMode(state) : draft.answerMode();
+        String selectedPrompt = draft.answerPrompt() == null ? currentAnswerPrompt(state) : draft.answerPrompt();
+        for (Field setting : fields(current, draft.candidate(), activeSkill, selectedSkill, state, selectedMode, selectedPrompt)) {
             if (setting.id().equals(field) && setting.required() && ("skip".equals(operation) || "clear".equals(operation))) {
                 throw invalid(field + " 为必填项");
             }
         }
         StudyProfileDetail candidate = draft.candidate();
         StudyProfileDetail baseline = draft.targetBaseline();
-        if ("answerSkill".equals(field)) {
+        if ("answerMode".equals(field)) {
+            selectedMode = switch (operation) {
+                case "set" -> required(value, field);
+                case "use_current" -> currentAnswerMode(state);
+                default -> throw invalid("主回答模式只能选择已列出的一项");
+            };
+            if (StudyAnswerMode.find(selectedMode) == null) {
+                throw invalid("未知主回答模式：" + selectedMode);
+            }
+        } else if ("answerPrompt".equals(field)) {
+            selectedPrompt = switch (operation) {
+                case "set" -> text(value, field);
+                case "use_current" -> currentAnswerPrompt(state);
+                case "clear" -> "";
+                case "skip" -> selectedPrompt;
+                default -> throw invalid("未知提示词操作：" + operation);
+            };
+            if (selectedPrompt.length() > 4000) {
+                throw invalid("自定义主回答提示词不能超过 4000 字符");
+            }
+        } else if ("answerSkill".equals(field)) {
             selectedSkill = switch (operation) {
                 case "set" -> required(value, field);
                 case "use_current" -> activeSkill;
@@ -107,7 +132,8 @@ public class McpSetupService {
             candidate = patch(candidate, baseline, field, operation, value, topics);
             validate(candidate, true);
         }
-        Draft updated = new Draft(draft.baseRevision(), draft.defaultBaseline(), baseline, candidate, selectedSkill);
+        Draft updated = new Draft(draft.baseRevision(), draft.defaultBaseline(), baseline, candidate, selectedSkill,
+                selectedMode, selectedPrompt);
         if (!repository.saveDraft(expectedRevision, writeDraft(updated))) {
             throw conflict();
         }
@@ -136,7 +162,12 @@ public class McpSetupService {
             throw invalid("请先保存一项设置，或沿用当前默认画像");
         }
         StudyProfileDetail candidate = draft.candidate();
-        List<String> missing = missing(candidate);
+        String selectedMode = draft.answerMode() == null ? currentAnswerMode(state) : draft.answerMode();
+        String selectedPrompt = draft.answerPrompt() == null ? currentAnswerPrompt(state) : draft.answerPrompt();
+        if (StudyAnswerMode.find(selectedMode) == null || selectedPrompt.length() > 4000) {
+            throw invalid("待提交的主回答设置无效");
+        }
+        List<String> missing = missing(candidate, selectedMode, selectedPrompt);
         if (!missing.isEmpty()) {
             throw invalid("请补全字段：" + String.join(", ", missing));
         }
@@ -161,7 +192,7 @@ public class McpSetupService {
         } else if (!target.isDefault()) {
             profiles.setDefault(normalized.profileCode());
         }
-        if (!repository.complete(expectedRevision, key, selectedSkill)) {
+        if (!repository.complete(expectedRevision, key, selectedSkill, selectedMode, selectedPrompt)) {
             throw conflict();
         }
         return new FinishResult("COMPLETED", true, expectedRevision + 1);
@@ -214,15 +245,18 @@ public class McpSetupService {
         StudyProfileDetail proposed = draft == null ? current : draft.candidate();
         String activeSkill = answerSkills.effectiveCode(state.answerSkillCode());
         String proposedSkill = draft == null || draft.answerSkillCode() == null ? activeSkill : draft.answerSkillCode();
+        String proposedMode = draft == null || draft.answerMode() == null ? currentAnswerMode(state) : draft.answerMode();
+        String proposedPrompt = draft == null || draft.answerPrompt() == null ? currentAnswerPrompt(state) : draft.answerPrompt();
         return new SetupView(state.status(), state.completed(), state.schemaVersion(), state.revision(), state.activeRevision(),
-                draft != null, fields(current, proposed, activeSkill, proposedSkill), missing(proposed), available.stream()
+                draft != null, fields(current, proposed, activeSkill, proposedSkill, state, proposedMode, proposedPrompt),
+                missing(proposed, proposedMode, proposedPrompt), available.stream()
                         .map(profile -> new ProfileOption(profile.profileCode(), profile.name(), profile.isDefault(),
                                 profile.scopeSource(), profile.topics().size()))
-                        .toList(), answerSkills.list());
+                        .toList(), answerSkills.list(), StudyAnswerMode.options());
     }
 
     private List<Field> fields(StudyProfileDetail current, StudyProfileDetail proposed,
-            String activeSkill, String proposedSkill) {
+            String activeSkill, String proposedSkill, McpSetupState state, String proposedMode, String proposedPrompt) {
         return List.of(
                 field("profileCode", "默认学习画像", "选择已有画像、沿用默认画像或指定新标识", true, List.of(), current.profileCode(), proposed.profileCode()),
                 field("name", "画像名称", "新建画像时需要提供显示名称", true, List.of(), current.name(), proposed.name()),
@@ -230,7 +264,12 @@ public class McpSetupService {
                 field("topics", "自定义大纲", "按自定义大纲出题时至少需要一项；切换范围来源不会清空大纲", "profile".equals(proposed.scopeSource()), List.of(), current.topics(), proposed.topics()),
                 field("techStackRule", "技术栈偏好", "可沿用、修改或清空", false, List.of(), current.techStackRule(), proposed.techStackRule()),
                 field("explainStyleRule", "讲解风格", "可沿用、修改或清空；解答工具会读取生效画像", false, List.of(), current.explainStyleRule(), proposed.explainStyleRule()),
-                field("answerSkill", "默认解答 Skill", "适用于所有接入的 Agent；可以切换，不影响画像设置", true,
+                field("answerMode", "主回答模式", "控制正文讲解方式，不改变辅助 Skill", true,
+                        StudyAnswerMode.options().stream().map(StudyAnswerMode.Option::code).toList(),
+                        currentAnswerMode(state), proposedMode),
+                field("answerPrompt", "自定义主回答提示词", "仅在选择自定义主回答模式时生效", "custom".equals(proposedMode),
+                        List.of(), currentAnswerPrompt(state), proposedPrompt),
+                field("answerSkill", "辅助 Skill", "只补充主回答，可选关闭，不改变主回答模式", true,
                         answerSkills.list().stream().map(StudyAnswerSkills.Summary::code).toList(), activeSkill, proposedSkill));
     }
 
@@ -241,13 +280,24 @@ public class McpSetupService {
         return new Field(id, title, description, required, allowed, current, proposed, state);
     }
 
-    private static List<String> missing(StudyProfileDetail proposed) {
+    private static String currentAnswerMode(McpSetupState state) {
+        return StudyAnswerMode.effective(state.answerMode(), state.answerPrompt()).code();
+    }
+
+    private static String currentAnswerPrompt(McpSetupState state) {
+        return state.answerPrompt() == null ? "" : state.answerPrompt();
+    }
+
+    private static List<String> missing(StudyProfileDetail proposed, String answerMode, String answerPrompt) {
         List<String> result = new ArrayList<>();
         if (proposed.name().isBlank()) {
             result.add("name");
         }
         if ("profile".equals(proposed.scopeSource()) && proposed.topics().isEmpty()) {
             result.add("topics");
+        }
+        if ("custom".equals(answerMode) && answerPrompt.isBlank()) {
+            result.add("answerPrompt");
         }
         return List.copyOf(result);
     }
