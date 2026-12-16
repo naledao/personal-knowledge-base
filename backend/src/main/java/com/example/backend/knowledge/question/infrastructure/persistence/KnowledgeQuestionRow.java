@@ -9,9 +9,12 @@ public class KnowledgeQuestionRow {
     private Long id;
     private Long topicId;
     private String questionText;
+    private String questionPlainText;
     private String answerText;
+    private String answerPlainText;
     private String entryType;
     private String summary;
+    private String summaryPlainText;
     private String sourceUrl;
     private Boolean starred;
     private Boolean pinned;
@@ -21,13 +24,17 @@ public class KnowledgeQuestionRow {
 
     public KnowledgeQuestionRow() { }
 
+    /** 由领域模型构造持久化行，同步生成题干、摘要与正文的纯文本检索列。 */
     public KnowledgeQuestionRow(KnowledgeQuestion question) {
         this.id = question.id();
         this.topicId = question.topicId();
         this.questionText = question.questionText();
+        this.questionPlainText = question.extractQuestionPlainText();
         this.answerText = question.answerText();
+        this.answerPlainText = question.extractAnswerPlainText();
         this.entryType = question.entryType();
         this.summary = question.summary();
+        this.summaryPlainText = question.extractSummaryPlainText();
         this.sourceUrl = question.sourceUrl();
         this.starred = question.starred();
         this.pinned = question.pinned();
@@ -48,12 +55,18 @@ public class KnowledgeQuestionRow {
     public void setTopicId(Long topicId) { this.topicId = topicId; }
     public String getQuestionText() { return questionText; }
     public void setQuestionText(String questionText) { this.questionText = questionText; }
+    public String getQuestionPlainText() { return questionPlainText; }
+    public void setQuestionPlainText(String questionPlainText) { this.questionPlainText = questionPlainText; }
     public String getAnswerText() { return answerText; }
     public void setAnswerText(String answerText) { this.answerText = answerText; }
+    public String getAnswerPlainText() { return answerPlainText; }
+    public void setAnswerPlainText(String answerPlainText) { this.answerPlainText = answerPlainText; }
     public String getEntryType() { return entryType; }
     public void setEntryType(String entryType) { this.entryType = entryType; }
     public String getSummary() { return summary; }
     public void setSummary(String summary) { this.summary = summary; }
+    public String getSummaryPlainText() { return summaryPlainText; }
+    public void setSummaryPlainText(String summaryPlainText) { this.summaryPlainText = summaryPlainText; }
     public String getSourceUrl() { return sourceUrl; }
     public void setSourceUrl(String sourceUrl) { this.sourceUrl = sourceUrl; }
     public Boolean getStarred() { return starred; }

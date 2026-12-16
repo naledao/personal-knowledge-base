@@ -1,5 +1,6 @@
 package com.example.backend.knowledge.question.domain.model;
 
+import com.example.backend.knowledge.shared.domain.service.EntryPlainTextExtractor;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -49,5 +50,20 @@ public record KnowledgeQuestion(
     public KnowledgeQuestion withTags(List<String> newTags) {
         return new KnowledgeQuestion(id, topicId, questionText, answerText, entryType, summary, sourceUrl,
                 starred, pinned, newTags == null ? List.of() : List.copyOf(newTags), sortOrder, createdAt, updatedAt);
+    }
+
+    /** 提取题干纯文本（保证非 null，空内容返回空字符串，用作检索列与回填完成标记）。 */
+    public String extractQuestionPlainText() {
+        return EntryPlainTextExtractor.extract(questionText);
+    }
+
+    /** 提取摘要纯文本；无摘要或提取后为空时返回 null。 */
+    public String extractSummaryPlainText() {
+        return EntryPlainTextExtractor.extractNullable(summary);
+    }
+
+    /** 提取正文纯文本；无正文或提取后为空时返回 null。 */
+    public String extractAnswerPlainText() {
+        return EntryPlainTextExtractor.extractNullable(answerText);
     }
 }

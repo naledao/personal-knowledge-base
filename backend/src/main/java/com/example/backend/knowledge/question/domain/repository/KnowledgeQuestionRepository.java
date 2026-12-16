@@ -42,6 +42,16 @@ public interface KnowledgeQuestionRepository {
     long insert(KnowledgeQuestion question);
     int update(KnowledgeQuestion question);
 
+    /** 按主键游标分批查询尚未回填纯文本检索列的历史条目。 */
+    default List<KnowledgeQuestion> findUnindexedPlainTextBatch(long afterId, int limit) {
+        return List.of();
+    }
+
+    /** 幂等回填单条条目的纯文本检索列（仅在原纯文本列为空时生效）。 */
+    default int updatePlainTextIfAbsent(long id, String questionPlainText, String summaryPlainText, String answerPlainText) {
+        return 0;
+    }
+
     default int updateStarred(long id, boolean starred) {
         return 0;
     }

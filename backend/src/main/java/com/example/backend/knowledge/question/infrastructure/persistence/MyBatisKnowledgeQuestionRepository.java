@@ -102,6 +102,16 @@ public class MyBatisKnowledgeQuestionRepository implements KnowledgeQuestionRepo
     }
 
     @Override
+    public List<KnowledgeQuestion> findUnindexedPlainTextBatch(long afterId, int limit) {
+        return mapper.findUnindexedPlainTextBatch(afterId, limit).stream().map(KnowledgeQuestionRow::toDomain).toList();
+    }
+
+    @Override
+    public int updatePlainTextIfAbsent(long id, String questionPlainText, String summaryPlainText, String answerPlainText) {
+        return mapper.updatePlainTextIfAbsent(id, questionPlainText, summaryPlainText, answerPlainText);
+    }
+
+    @Override
     public int updateStarred(long id, boolean starred) {
         return mapper.updateStarred(id, starred);
     }

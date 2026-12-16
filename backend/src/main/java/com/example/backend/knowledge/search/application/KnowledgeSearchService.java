@@ -3,6 +3,7 @@ package com.example.backend.knowledge.search.application;
 import com.example.backend.knowledge.question.domain.model.EntryType;
 import com.example.backend.knowledge.search.domain.model.SearchMode;
 import com.example.backend.knowledge.search.domain.model.SearchQuery;
+import com.example.backend.knowledge.shared.domain.service.EntryPlainTextExtractor;
 import com.example.backend.knowledge.tag.domain.repository.KnowledgeTagRepository;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -167,20 +168,23 @@ public class KnowledgeSearchService {
     }
 
     private static KnowledgeSearchResult.Hit toExactHit(KnowledgeSearchCandidate candidate) {
-        String title = candidate.title() == null ? "" : candidate.title();
+        String title = EntryPlainTextExtractor.extract(candidate.title());
+        String summary = EntryPlainTextExtractor.extractNullable(candidate.summary());
         String breadcrumb = candidate.breadcrumb() == null || candidate.breadcrumb().isBlank()
                 ? defaultBreadcrumb(candidate.kind()) : candidate.breadcrumb();
-        String preview = (candidate.summary() != null && !candidate.summary().isBlank())
-                ? candidate.summary() : excerpt(candidate, List.of());
+        String preview = (summary != null && !summary.isBlank()) ? summary : excerpt(candidate, List.of());
         return new KnowledgeSearchResult.Hit(candidate.kind().value(), candidate.id(), title,
                 preview, breadcrumb, false, EXACT_MATCH_SCORE,
-                candidate.entryType(), candidate.summary(), candidate.starred(), candidate.pinned(), List.of());
+                candidate.entryType(), summary, candidate.starred(), candidate.pinned(), List.of());
     }
 
     private static KnowledgeSearchResult.Hit toHit(KnowledgeSearchCandidate candidate, List<String> terms) {
-        String title = candidate.title() == null ? "" : candidate.title();
+        // 标题、摘要与正文统一基于纯文本计算相关性与展示内容，避免 HTML/CSS/JS 源码干扰评分或泄露到卡片。
+        String title = EntryPlainTextExtractor.extract(candidate.title());
+        String summary = EntryPlainTextExtractor.extractNullable(candidate.summary());
+        String bodyText = EntryPlainTextExtractor.extract(candidate.body());
         String heading = title.toLowerCase(Locale.ROOT);
-        String details = (candidate.body() == null ? "" : candidate.body()).toLowerCase(Locale.ROOT);
+        String details = bodyText.toLowerCase(Locale.ROOT);
         int score = 0;
         boolean bodyMatch = false;
         for (String term : terms) {
@@ -196,13 +200,13 @@ public class KnowledgeSearchService {
         String breadcrumb = candidate.breadcrumb() == null || candidate.breadcrumb().isBlank()
                 ? defaultBreadcrumb(candidate.kind()) : candidate.breadcrumb();
         String excerptText = excerpt(candidate, terms);
-        if (excerptText.isEmpty() && candidate.summary() != null) {
-            excerptText = candidate.summary();
+        if (excerptText.isEmpty() && summary != null) {
+            excerptText = summary;
         }
         return new KnowledgeSearchResult.Hit(candidate.kind().value(), candidate.id(), title,
                 excerptText, breadcrumb,
                 candidate.kind() == KnowledgeSearchKind.QUESTION && bodyMatch, score,
-                candidate.entryType(), candidate.summary(), candidate.starred(), candidate.pinned(), List.of());
+                candidate.entryType(), summary, candidate.starred(), candidate.pinned(), List.of());
     }
 
     private static String defaultBreadcrumb(KnowledgeSearchKind kind) {
@@ -213,11 +217,12 @@ public class KnowledgeSearchService {
         };
     }
 
+    /** 从候选正文窗口中提取纯文本摘要，定位首个命中词并补齐前后省略号。 */
     static String excerpt(KnowledgeSearchCandidate candidate, List<String> terms) {
         String raw = candidate.body() == null ? "" : candidate.body();
         boolean cutBefore = candidate.bodyOffset() > 1;
         boolean cutAfter = candidate.bodyOffset() - 1 + raw.length() < candidate.bodyLength();
-        String text = MarkdownText.toPlainText(raw);
+        String text = EntryPlainTextExtractor.extract(raw);
         if (text.isEmpty()) return "";
         String lower = text.toLowerCase(Locale.ROOT);
         int first = terms.stream().mapToInt(lower::indexOf).filter(index -> index >= 0).min().orElse(0);

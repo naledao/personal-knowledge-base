@@ -21,7 +21,7 @@
 | 功能 | 说明 |
 | --- | --- |
 | 知识管理 | 通过分类、主题、知识条目和标签组织知识 |
-| 知识检索 | 支持关键词搜索、热门搜索关键词管理 |
+| 知识检索 | 支持关键词与精确 ID 搜索及多维筛选，基于纯文本检索列与 MySQL ngram 全文索引隔离 HTML 噪声并加速召回，支持热门搜索关键词管理 |
 | 学习复习 | 支持随机抽题，辅助知识巩固和日常学习 |
 | 内容展示 | 题干、摘要、正文均支持独立 iframe 沙箱渲染 HTML/CSS/JavaScript、交互演示与动态高度调整，兼容历史纯文本及 Markdown 正文，Web 端外部链接在新标签页打开 |
 | MCP 接入 | 为 AI 助手提供知识分类、主题、条目、标签、搜索及备份相关工具 |
@@ -51,7 +51,7 @@ flowchart TD
 
 | 模块 | 技术 |
 | --- | --- |
-| 后端 | Java 17、Spring Boot 4.0.9、Spring Security、Spring AI 2.0.2 |
+| 后端 | Java 17、Spring Boot 4.0.9、Spring Security、Spring AI 2.0.2、jsoup |
 | 数据访问 | MyBatis 4.0.1、PageHelper、HikariCP |
 | 数据库 | MySQL、Flyway |
 | 前端 | Vue 3、TypeScript、Vite、Pinia、Vue Router、Axios |

@@ -5,8 +5,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+/** 验证搜索仓储的 LIKE 转义、按类型分派、按主键查询及 ngram 全文索引查询构建策略。 */
 class MyBatisKnowledgeSearchRepositoryTests {
     @Test
     void escapesLikeWildcards() {
@@ -30,7 +32,7 @@ class MyBatisKnowledgeSearchRepositoryTests {
             assertThat(candidate.bodyOffset()).isEqualTo(1);
             assertThat(candidate.bodyLength()).isZero();
         });
-        verify(mapper, never()).searchQuestions(anyList(), anyString(), anyInt());
+        verify(mapper, never()).searchQuestions(anyList(), any(), anyString(), anyInt());
     }
 
     @Test
@@ -55,5 +57,31 @@ class MyBatisKnowledgeSearchRepositoryTests {
             assertThat(candidate.breadcrumb()).isEqualTo("Java / JVM");
         });
         assertThat(repo.findQuestionById(99L)).isEmpty();
+    }
+
+    @Test
+    void buildsBooleanModeQueryForValidTermsAndSkipsBoundaryTerms() {
+        assertThat(MyBatisKnowledgeSearchRepository.buildFullTextBooleanQuery(List.of("redis", "持久化")))
+                .isEqualTo("+" + '"' + "redis" + '"' + " +" + '"' + "持久化" + '"');
+        // 单字符词不满足 ngram_token_size=2，平滑回退到纯文本 LIKE
+        assertThat(MyBatisKnowledgeSearchRepository.buildFullTextBooleanQuery(List.of("a"))).isNull();
+        assertThat(MyBatisKnowledgeSearchRepository.buildFullTextBooleanQuery(List.of("锁"))).isNull();
+        // InnoDB 默认停用词跳过全文预过滤，防止漏召回
+        assertThat(MyBatisKnowledgeSearchRepository.buildFullTextBooleanQuery(List.of("in", "the", "for"))).isNull();
+        // 含特殊符号词跳过全文预过滤，但同查询中的合法词仍走全文索引
+        assertThat(MyBatisKnowledgeSearchRepository.buildFullTextBooleanQuery(List.of("c++"))).isNull();
+        assertThat(MyBatisKnowledgeSearchRepository.buildFullTextBooleanQuery(List.of("spring-boot", "redis")))
+                .isEqualTo("+" + '"' + "redis" + '"');
+    }
+
+    @Test
+    void passesFullTextQueryAndEscapedPatternsToQuestionMapper() {
+        KnowledgeSearchMapper mapper = mock(KnowledgeSearchMapper.class);
+        when(mapper.searchQuestions(anyList(), any(), anyString(), anyInt())).thenReturn(List.of());
+        MyBatisKnowledgeSearchRepository repository = new MyBatisKnowledgeSearchRepository(mapper);
+
+        repository.search(KnowledgeSearchKind.QUESTION, List.of("100%", "redis"), "redis", 500);
+
+        verify(mapper).searchQuestions(List.of("%100!%%", "%redis%"), "+\"redis\"", "redis", 500);
     }
 }

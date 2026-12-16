@@ -162,4 +162,20 @@ class KnowledgeSearchServiceTests {
                 .isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(repository);
     }
+@Test
+    void scoresHtmlTitleOnPlainTextAndStripsStyleScriptFromExcerpt() {
+        String htmlTitle = "<!DOCTYPE html><html><head><style>.t{display:flex;color:#333}</style></head><body><h1>Redis</h1></body></html>";
+        String htmlBody = "<!DOCTYPE html><html><head><style>body{font-size:14px;}</style></head><body><p>Redis 支持 RDB 与 AOF 持久化。</p><script>const fn = function(){};</script></body></html>";
+        when(repository.search(eq(KnowledgeSearchKind.QUESTION), anyList(), anyString(), anyInt())).thenReturn(List.of(
+                candidate(KnowledgeSearchKind.QUESTION, 1, "普通条目", "正文提及 Redis"),
+                candidate(KnowledgeSearchKind.QUESTION, 2, htmlTitle, htmlBody)));
+
+        KnowledgeSearchResult result = service.search("redis", "all", 1, 10);
+
+        assertThat(result.items()).extracting(KnowledgeSearchResult.Hit::id).containsExactly(2L, 1L);
+        KnowledgeSearchResult.Hit top = result.items().get(0);
+        assertThat(top.title()).isEqualTo("Redis");
+        assertThat(top.excerpt()).isEqualTo("Redis 支持 RDB 与 AOF 持久化。");
+        assertThat(top.excerpt()).doesNotContain("style", "font-size", "script", "function");
+    }
 }

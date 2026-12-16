@@ -81,15 +81,35 @@ public interface KnowledgeQuestionMapper {
             + "ORDER BY RAND() LIMIT 1</script>")
     Long findRandomId(@Param("excludeId") Long excludeId);
 
-    @Insert("INSERT INTO knowledge_question (topic_id, question_text, answer_text, entry_type, summary, source_url, starred, pinned, sort_order) "
-            + "VALUES (#{topicId}, #{questionText}, #{answerText}, #{entryType}, #{summary}, #{sourceUrl}, #{starred}, #{pinned}, #{sortOrder})")
+    /** 按主键游标分批查询尚未回填纯文本检索列的历史记录。 */
+    @Select("SELECT " + COLUMNS + " FROM knowledge_question q "
+            + "WHERE q.question_plain_text IS NULL AND q.id > #{afterId} "
+            + "ORDER BY q.id ASC LIMIT #{limit}")
+    @ResultMap("questionResult")
+    List<KnowledgeQuestionRow> findUnindexedPlainTextBatch(@Param("afterId") long afterId, @Param("limit") int limit);
+
+    /** 写入知识条目，同时持久化题干、摘要与正文的纯文本检索列。 */
+    @Insert("INSERT INTO knowledge_question (topic_id, question_text, question_plain_text, answer_text, answer_plain_text, entry_type, summary, summary_plain_text, source_url, starred, pinned, sort_order) "
+            + "VALUES (#{topicId}, #{questionText}, #{questionPlainText}, #{answerText}, #{answerPlainText}, #{entryType}, #{summary}, #{summaryPlainText}, #{sourceUrl}, #{starred}, #{pinned}, #{sortOrder})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(KnowledgeQuestionRow row);
 
-    @Update("UPDATE knowledge_question SET topic_id = #{topicId}, question_text = #{questionText}, answer_text = #{answerText}, "
-            + "entry_type = #{entryType}, summary = #{summary}, source_url = #{sourceUrl}, starred = #{starred}, pinned = #{pinned}, sort_order = #{sortOrder} "
+    /** 更新知识条目，同步刷新题干、摘要与正文的纯文本检索列。 */
+    @Update("UPDATE knowledge_question SET topic_id = #{topicId}, question_text = #{questionText}, question_plain_text = #{questionPlainText}, "
+            + "answer_text = #{answerText}, answer_plain_text = #{answerPlainText}, entry_type = #{entryType}, summary = #{summary}, summary_plain_text = #{summaryPlainText}, "
+            + "source_url = #{sourceUrl}, starred = #{starred}, pinned = #{pinned}, sort_order = #{sortOrder} "
             + "WHERE id = #{id}")
     int update(KnowledgeQuestionRow row);
+
+    /** 幂等回填单条历史记录的纯文本检索列，保持原 updated_at 不变且不覆盖并发写入的新值。 */
+    @Update("UPDATE knowledge_question "
+            + "SET question_plain_text = #{questionPlainText}, summary_plain_text = #{summaryPlainText}, "
+            + "answer_plain_text = #{answerPlainText}, updated_at = updated_at "
+            + "WHERE id = #{id} AND question_plain_text IS NULL")
+    int updatePlainTextIfAbsent(@Param("id") long id,
+                                @Param("questionPlainText") String questionPlainText,
+                                @Param("summaryPlainText") String summaryPlainText,
+                                @Param("answerPlainText") String answerPlainText);
 
     @Update("UPDATE knowledge_question SET starred = #{starred} WHERE id = #{id}")
     int updateStarred(@Param("id") long id, @Param("starred") boolean starred);

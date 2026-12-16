@@ -425,13 +425,13 @@ onBeforeUnmount(() => controller?.abort())
                 <ArrowUpRight class="result-open-icon" :size="17" aria-hidden="true" />
               </div>
               <h3>
-                <template v-for="(segment, sIdx) in highlighted(formatPromptPreview(item.title))" :key="sIdx">
+                <template v-for="(segment, sIdx) in highlighted(item.title)" :key="sIdx">
                   <mark v-if="segment.hit">{{ segment.text }}</mark><span v-else>{{ segment.text }}</span>
                 </template>
               </h3>
               <p v-if="item.excerpt" class="result-description">
                 <span v-if="item.answerMatch" class="answer-label">正文 · </span>
-                <template v-for="(segment, sIdx) in highlighted(formatPromptPreview(item.excerpt))" :key="sIdx">
+                <template v-for="(segment, sIdx) in highlighted(item.excerpt)" :key="sIdx">
                   <mark v-if="segment.hit">{{ segment.text }}</mark><span v-else>{{ segment.text }}</span>
                 </template>
               </p>

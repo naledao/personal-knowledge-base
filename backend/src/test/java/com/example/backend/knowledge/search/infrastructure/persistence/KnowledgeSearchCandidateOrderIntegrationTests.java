@@ -53,20 +53,20 @@ class KnowledgeSearchCandidateOrderIntegrationTests {
     @Test
     void questionTitleSurvivesFiveHundredBodyHitsWithAndWithoutFilters() {
         var bodyMatches = java.util.stream.IntStream.range(0, 500)
-                .mapToObj(i -> new Object[] {topicId, "普通条目 " + i, keyword, i})
+                .mapToObj(i -> new Object[] {topicId, "普通条目 " + i, "普通条目 " + i, keyword, keyword, i})
                 .toList();
         jdbc.batchUpdate("""
-                INSERT INTO knowledge_question(topic_id, question_text, answer_text, sort_order, entry_type, starred)
-                VALUES (?, ?, ?, ?, 'qa', 1)
+                INSERT INTO knowledge_question(topic_id, question_text, question_plain_text, answer_text, answer_plain_text, sort_order, entry_type, starred)
+                VALUES (?, ?, ?, ?, ?, ?, 'qa', 1)
                 """, bodyMatches);
         jdbc.update("""
-                INSERT INTO knowledge_question(topic_id, question_text, sort_order, entry_type, starred)
-                VALUES (?, ?, 500, 'qa', 1)
-                """, topicId, keyword);
+                INSERT INTO knowledge_question(topic_id, question_text, question_plain_text, sort_order, entry_type, starred)
+                VALUES (?, ?, ?, 500, 'qa', 1)
+                """, topicId, keyword, keyword);
         jdbc.update("""
-                INSERT INTO knowledge_question(topic_id, question_text, sort_order, entry_type, starred)
-                VALUES (?, ?, -1, 'note', 0)
-                """, topicId, keyword + " 排除项");
+                INSERT INTO knowledge_question(topic_id, question_text, question_plain_text, sort_order, entry_type, starred)
+                VALUES (?, ?, ?, -1, 'note', 0)
+                """, topicId, keyword + " 排除项", keyword + " 排除项");
         assertThat(mapper.searchQuestions(patterns(), keyword, 500))
                 .hasSize(500)
                 .extracting(KnowledgeSearchRow::getTitle).contains(keyword);
@@ -78,9 +78,9 @@ class KnowledgeSearchCandidateOrderIntegrationTests {
     @Test
     void filterOnlySearchRetainsTheOriginalQuestionOrder() {
         jdbc.update("""
-                INSERT INTO knowledge_question(topic_id, question_text, sort_order, entry_type, starred)
-                VALUES (?, ?, 2, 'qa', 1), (?, ?, 1, 'qa', 1)
-                """, topicId, keyword + " 后", topicId, keyword + " 先");
+                INSERT INTO knowledge_question(topic_id, question_text, question_plain_text, sort_order, entry_type, starred)
+                VALUES (?, ?, ?, 2, 'qa', 1), (?, ?, ?, 1, 'qa', 1)
+                """, topicId, keyword + " 后", keyword + " 后", topicId, keyword + " 先", keyword + " 先");
         assertThat(mapper.searchQuestionsFiltered(List.of(), "", "qa", null, true, 500).stream()
                 .map(KnowledgeSearchRow::getTitle).filter(title -> title.startsWith(keyword)).toList())
                 .containsExactly(keyword + " 先", keyword + " 后");
