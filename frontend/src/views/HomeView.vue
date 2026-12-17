@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ENTRY_TYPE_META,
   getCategories,
   getQuestions,
+  getRandomWeightStats,
   getTags,
   normalizeEntryType,
+  resetRandomWeights,
   type KnowledgeCategory,
   type KnowledgeQuestion,
   type KnowledgeTag,
+  type RandomWeightStats,
   type SearchMode,
 } from '../api/knowledge'
 import { markdownToPlainText } from '../utils/plainText'
@@ -18,7 +21,7 @@ import { readRememberedPage, rememberPage } from '../utils/pageMemory'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from '../utils/searchModeMemory'
 import SearchModeSelect from '../components/SearchModeSelect.vue'
 import ListPagination from '../components/ListPagination.vue'
-import { ArrowRight, ArrowUpRight, Clock3, Layers3, Search, Shuffle, Sparkles, Star, Tag } from '@lucide/vue'
+import { ArrowRight, ArrowUpRight, CircleHelp, Clock3, Layers3, RotateCcw, Search, Shuffle, Sparkles, Star, Tag, X } from '@lucide/vue'
 import SmartIcon from '../components/SmartIcon.vue'
 import { useRandomQuestion } from '../composables/useRandomQuestion'
 
@@ -116,9 +119,65 @@ function search() {
   void router.push({ name: 'search', query })
 }
 
+const randomHelpOpen = ref(false)
+const randomStatsLoading = ref(false)
+const randomStatsResetting = ref(false)
+const randomStats = ref<RandomWeightStats | null>(null)
+const randomStatsMessage = ref('')
+const randomStatsError = ref('')
+
+async function loadRandomStats() {
+  randomStatsLoading.value = true
+  randomStatsError.value = ''
+  try {
+    randomStats.value = await getRandomWeightStats()
+  } catch {
+    randomStatsError.value = '加载回顾统计失败，请稍后重试。'
+  } finally {
+    randomStatsLoading.value = false
+  }
+}
+
+function openRandomHelp() {
+  randomHelpOpen.value = true
+  randomStatsMessage.value = ''
+  void loadRandomStats()
+}
+
+function closeRandomHelp() {
+  randomHelpOpen.value = false
+}
+
+async function handleResetRandomWeights() {
+  if (randomStatsResetting.value) return
+  if (!window.confirm('确定将全部知识条目的随手回顾权重重置为初始值 1 吗？')) return
+  randomStatsResetting.value = true
+  randomStatsMessage.value = ''
+  randomStatsError.value = ''
+  try {
+    randomStats.value = await resetRandomWeights()
+    randomStatsMessage.value = '已重置全部条目的随手回顾权重。'
+  } catch {
+    randomStatsError.value = '重置随手回顾权重失败，请稍后重试。'
+  } finally {
+    randomStatsResetting.value = false
+  }
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && randomHelpOpen.value) {
+    closeRandomHelp()
+  }
+}
+
 onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
   void loadCategories()
   void loadOverview()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown)
 })
 </script>
 
@@ -138,9 +197,19 @@ onMounted(() => {
         <button type="submit"><span><span class="home-search-verb">开始</span>搜索</span><ArrowRight class="home-search-arrow" :size="17" aria-hidden="true" /></button>
       </form>
       <div class="home-random">
-        <button type="button" class="random-button" :disabled="randomLoading" @click="goRandom()">
-          <Shuffle :size="17" aria-hidden="true" />{{ randomLoading ? '加载中…' : '随手回顾' }}
-        </button>
+        <div class="home-random-controls">
+          <button type="button" class="random-button" :disabled="randomLoading" @click="goRandom()">
+            <Shuffle :size="17" aria-hidden="true" />{{ randomLoading ? '加载中…' : '随手回顾' }}
+          </button>
+          <button
+            type="button"
+            class="random-help-btn"
+            aria-label="查看随手回顾权重说明"
+            @click="openRandomHelp"
+          >
+            <CircleHelp :size="16" />
+          </button>
+        </div>
         <span v-if="randomError" class="random-error" role="alert">{{ randomError }}</span>
       </div>
     </section>
@@ -221,6 +290,41 @@ onMounted(() => {
         </RouterLink>
       </div>
     </section>
+    <div v-if="randomHelpOpen" class="random-help-backdrop" role="dialog" aria-modal="true" aria-labelledby="random-help-title" @click.self="closeRandomHelp">
+      <div class="random-help-modal">
+        <div class="random-help-head">
+          <h2 id="random-help-title">随手回顾权重说明</h2>
+          <button type="button" class="random-help-close" aria-label="关闭说明" @click="closeRandomHelp">
+            <X :size="16" />
+          </button>
+        </div>
+        <ul class="random-help-list">
+          <li>知识库中每篇条目的初始回顾权重均为 1，刚开始每篇抽中概率一致。</li>
+          <li>每通过「随手回顾」抽中一次，该条目权重自动加 1；下次抽题按相对平方反比（方案 B）计算概率，权重越小的条目抽中概率越大。</li>
+          <li>重置权重后，全部条目恢复为初始权重 1，开启新一轮均匀回顾。</li>
+        </ul>
+        <div v-if="randomStatsLoading" class="random-stats-note">正在加载当前回顾统计…</div>
+        <div v-else-if="randomStats" class="random-stats-pills">
+          <span>总条目 {{ randomStats.totalQuestions }}</span>
+          <span>已回顾 {{ randomStats.reviewedQuestions }}</span>
+          <span>累计抽中 {{ randomStats.totalDraws }} 次</span>
+          <span v-if="randomStats.totalQuestions > 0">权重 {{ randomStats.minWeight }} ~ {{ randomStats.maxWeight }}</span>
+        </div>
+        <p v-if="randomStatsMessage" class="random-stats-ok">{{ randomStatsMessage }}</p>
+        <p v-if="randomStatsError" class="random-stats-err" role="alert">{{ randomStatsError }}</p>
+        <div class="random-help-footer">
+          <button
+            type="button"
+            class="random-reset-btn"
+            :disabled="randomStatsResetting || !randomStats || randomStats.totalDraws === 0"
+            @click="handleResetRandomWeights"
+          >
+            <RotateCcw :size="14" />
+            <span>{{ randomStatsResetting ? '重置中…' : '重置随手回顾权重' }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 <style scoped>
@@ -331,4 +435,24 @@ onMounted(() => {
 .tag-count { padding: 1px 6px; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 11px; font-weight: 700; }
 @media (max-width: 900px) { .starred-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .starred-grid { grid-template-columns: 1fr; } }
+.home-random-controls { display: inline-flex; align-items: center; gap: 8px; }
+.random-help-btn { width: 34px; height: 34px; border-radius: 9px; border: 1px solid #c7d7f5; background: #ffffffcc; color: #5b7294; display: inline-grid; place-items: center; cursor: pointer; padding: 0; transition: border-color .18s, color .18s, background .18s; }
+.random-help-btn:hover { border-color: #93b4ee; color: #2563eb; background: #fff; }
+.random-help-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .42); display: grid; place-items: center; padding: 16px; z-index: 60; }
+.random-help-modal { width: min(440px, 100%); background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 18px 40px rgba(15, 23, 42, .16); }
+.random-help-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.random-help-head h2 { margin: 0; font-size: 15px; color: #0f172a; }
+.random-help-close { width: 26px; height: 26px; border-radius: 999px; border: 1px solid #e2e8f0; background: #fff; color: #64748b; display: inline-grid; place-items: center; cursor: pointer; padding: 0; }
+.random-help-close:hover { color: #2563eb; border-color: #93c5fd; }
+.random-help-list { margin: 0 0 12px; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: 13px; line-height: 1.6; color: #334155; }
+.random-stats-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.random-stats-pills span { font-size: 12px; font-weight: 600; color: #334155; background: #f1f5f9; padding: 3px 9px; border-radius: 999px; }
+.random-stats-note { font-size: 12px; color: #64748b; margin-bottom: 10px; }
+.random-stats-ok { margin: 0 0 10px; font-size: 12.5px; color: #047857; }
+.random-stats-err { margin: 0 0 10px; font-size: 12.5px; color: #b91c1c; }
+.random-help-footer { display: flex; justify-content: flex-end; }
+.random-reset-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid #fecaca; background: #fff; color: #dc2626; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.random-reset-btn:hover:not(:disabled) { background: #fef2f2; }
+.random-reset-btn:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 640px) { .home-random-controls { width: 100%; } .home-random-controls .random-button { flex: 1; } }
 </style>

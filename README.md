@@ -22,7 +22,7 @@
 | --- | --- |
 | 知识管理 | 通过分类、主题、知识条目和标签组织知识 |
 | 知识检索 | 支持关键词与精确 ID 搜索及多维筛选，基于纯文本检索列与 MySQL ngram 全文索引隔离 HTML 噪声并加速召回，支持热门搜索关键词管理 |
-| 学习复习 | 支持随机抽题，辅助知识巩固和日常学习 |
+| 学习复习 | 支持基于相对平方反比权重的出题范围随机抽选与网页端随手回顾（初始权重一致、抽中递增、权重越小概率越大），支持查看分布与一键重置 |
 | 内容展示 | 题干、摘要、正文均支持独立 iframe 沙箱渲染 HTML/CSS/JavaScript、交互演示与动态高度调整，兼容历史纯文本及 Markdown 正文，Web 端外部链接在新标签页打开 |
 | MCP 接入 | 为 AI 助手提供知识分类、主题、条目、标签、搜索及备份相关工具 |
 | 数据备份 | 集成坚果云授权、文件管理和数据库备份功能 |
@@ -175,9 +175,9 @@ cd backend
 
 服务端内置三类通用学习与整理引导入口（均同时提供只读 Tool 与 MCP Prompt）：
 
-- **出题引导**：`prepare_quiz_question` 工具 / `quiz_question` 提示词（基于 [出题与自测规范](backend/src/main/resources/prompts/quiz-rules.md)，支持指定方向或由服务端高精度时间戳随机抽选，默认内置学习画像并支持按知识库分类/专题抽选，附带已有条目标题去重参考）。
+- **出题引导**：`prepare_quiz_question` 工具 / `quiz_question` 提示词（基于 [出题与自测规范](backend/src/main/resources/prompts/quiz-rules.md)，支持指定方向或由服务端按相对平方反比权重随机抽选（初始权重相同，每抽中一次权重加 1，权重越小抽中概率越大；指定方向命中当前范围时同步计入权重），默认内置学习画像并支持按知识库分类/专题抽选，附带已有条目标题去重参考）。
 - **解答与图解讲解引导**：`get_answer_explain_rules` 工具 / `explain_answer` 提示词（基于 [解答与图解讲解规范](backend/src/main/resources/prompts/explain-rules.md)，按当前激活学习画像注入技术栈偏好与四步通俗图解方法论）。
-- **学习画像管理**：提供 `list_study_profiles`、`get_study_profile`、`save_study_profile`、`set_default_study_profile` 工具（持久化至 `knowledge_study_profile` 表），并支持在 Web 端「学习画像」页面（`/study-profiles`）可视化维护多套大纲与技术栈偏好。
+- **学习画像管理**：提供 `list_study_profiles`、`get_study_profile`、`save_study_profile`、`set_default_study_profile`、`get_quiz_scope_weights`、`reset_quiz_scope_weights` 工具（持久化至 `knowledge_study_profile` 与 `knowledge_study_scope_weight` 表），并支持在 Web 端「学习画像」页面（`/study-profiles`）可视化维护多套大纲、技术栈偏好与出题权重分布。
 - **知识整理引导**：`get_knowledge_organize_rules` 工具 / `organize_knowledge` 提示词（共用 [知识整理规范](backend/src/main/resources/prompts/knowledge-organize.md)，包含对话追问逐条拆分规则与浅色 IDE 风格代码卡片规范）。
 
 ## Android 客户端

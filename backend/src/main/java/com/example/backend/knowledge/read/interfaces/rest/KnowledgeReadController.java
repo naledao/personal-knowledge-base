@@ -5,6 +5,7 @@ import com.example.backend.knowledge.category.domain.model.KnowledgeCategory;
 import com.example.backend.knowledge.question.application.KnowledgeQuestionApplicationService;
 import com.example.backend.knowledge.question.application.dto.QuestionNeighbors;
 import com.example.backend.knowledge.question.application.dto.RandomQuestion;
+import com.example.backend.knowledge.question.application.dto.RandomWeightStats;
 import com.example.backend.knowledge.question.domain.model.KnowledgeQuestion;
 import com.example.backend.knowledge.shared.domain.model.PageRequest;
 import com.example.backend.knowledge.shared.domain.model.PagedResult;
@@ -21,6 +22,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -100,10 +102,22 @@ public class KnowledgeReadController {
         return questions.neighbors(id);
     }
 
-    /** 随手回顾：随机抽取一篇条目主键。 */
+    /** 随手回顾：按方案 B 反比加权随机抽取一篇条目主键，并递增命中条目权重。 */
     @GetMapping("/questions/random")
     public RandomQuestion randomQuestion(@RequestParam(required = false) Long excludeId) {
         return questions.random(excludeId);
+    }
+
+    /** 查询全库随手回顾权重统计信息。 */
+    @GetMapping("/questions/random/stats")
+    public RandomWeightStats randomWeightStats() {
+        return questions.randomWeightStats();
+    }
+
+    /** 将全库随手回顾权重重置为统一初始值 1。 */
+    @PostMapping("/questions/random/weights/reset")
+    public RandomWeightStats resetRandomWeights() {
+        return questions.resetRandomWeights();
     }
 
     private static final Pattern STARRED_FIELD = Pattern.compile("\"starred\"\\s*:\\s*(true|false)");

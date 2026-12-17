@@ -1,6 +1,8 @@
 package com.example.backend.knowledge.question.domain.repository;
 
 import com.example.backend.knowledge.question.domain.model.KnowledgeQuestion;
+import com.example.backend.knowledge.question.domain.model.QuestionRandomWeight;
+import java.time.LocalDateTime;
 import com.example.backend.knowledge.shared.domain.model.PageRequest;
 import com.example.backend.knowledge.shared.domain.model.PagedResult;
 import java.util.List;
@@ -39,6 +41,19 @@ public interface KnowledgeQuestionRepository {
     }
 
     Optional<Long> findRandomId(Long excludeId);
+
+    /** 查询随手回顾候选条目及其当前权重（未记录权重的条目默认权重为 1）。 */
+    default List<QuestionRandomWeight> findRandomWeightCandidates(Long excludeId) {
+        return List.of();
+    }
+
+    /** 将随手回顾命中条目的权重与累计回顾次数原子递增 1。 */
+    default void incrementRandomWeight(long questionId, LocalDateTime drawnAt) {
+    }
+
+    /** 重置全部知识条目的随手回顾权重为初始值 1。 */
+    default void resetAllRandomWeights() {
+    }
     long insert(KnowledgeQuestion question);
     int update(KnowledgeQuestion question);
 

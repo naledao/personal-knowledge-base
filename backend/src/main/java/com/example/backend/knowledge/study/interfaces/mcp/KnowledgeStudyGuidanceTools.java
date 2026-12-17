@@ -25,7 +25,7 @@ public class KnowledgeStudyGuidanceTools {
     }
 
     /** 出题前调用：在服务端随机抽选或锁定考察方向，并返回完整出题红线与去重参考。 */
-    @McpTool(name = "prepare_quiz_question", description = "只读出题准备工具：当用户索要题目/面试题/自测题时必须先调用。支持指定方向或由服务端按高精度时间戳随机抽选方向，并返回去重摘要与出题规范（只出题、绝不输出答案）。")
+    @McpTool(name = "prepare_quiz_question", description = "出题准备工具：当用户索要题目/面试题/自测题时必须先调用。支持指定方向或由服务端按方案 B 反比权重随机抽选方向（初始权重相同，每抽中一次权重加 1，权重越小抽中概率越大，指定方向命中范围时同样累加权重），并返回去重摘要与出题规范（只出题、绝不输出答案）。")
     public String prepareQuizQuestion(
             @McpToolParam(description = "可选，用户明确指定的考察方向（如 Redis、Spring Security）；不传时由服务端随机抽选", required = false) String topic,
             @McpToolParam(description = "可选，学习画像标识（如 java-fullstack-interview），缺省使用默认画像", required = false) String profileCode,

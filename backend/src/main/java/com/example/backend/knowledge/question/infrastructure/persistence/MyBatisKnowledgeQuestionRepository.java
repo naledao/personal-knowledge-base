@@ -1,6 +1,8 @@
 package com.example.backend.knowledge.question.infrastructure.persistence;
 
 import com.example.backend.knowledge.question.domain.model.KnowledgeQuestion;
+import com.example.backend.knowledge.question.domain.model.QuestionRandomWeight;
+import java.time.LocalDateTime;
 import com.example.backend.knowledge.question.domain.repository.KnowledgeQuestionRepository;
 import com.example.backend.knowledge.shared.domain.model.PageRequest;
 import com.example.backend.knowledge.shared.domain.model.PagedResult;
@@ -86,6 +88,23 @@ public class MyBatisKnowledgeQuestionRepository implements KnowledgeQuestionRepo
     @Override
     public Optional<Long> findRandomId(Long excludeId) {
         return Optional.ofNullable(mapper.findRandomId(excludeId));
+    }
+
+    @Override
+    public List<QuestionRandomWeight> findRandomWeightCandidates(Long excludeId) {
+        return mapper.findRandomWeightCandidates(excludeId).stream()
+                .map(QuestionRandomWeightRow::toDomain)
+                .toList();
+    }
+
+    @Override
+    public void incrementRandomWeight(long questionId, LocalDateTime drawnAt) {
+        mapper.incrementRandomWeight(questionId, drawnAt == null ? LocalDateTime.now() : drawnAt);
+    }
+
+    @Override
+    public void resetAllRandomWeights() {
+        mapper.resetAllRandomWeights();
     }
 
     @Override

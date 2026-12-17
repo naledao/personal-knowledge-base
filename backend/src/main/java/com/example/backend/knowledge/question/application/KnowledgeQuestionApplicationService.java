@@ -2,6 +2,11 @@ package com.example.backend.knowledge.question.application;
 
 import com.example.backend.knowledge.question.application.dto.QuestionNeighbors;
 import com.example.backend.knowledge.question.application.dto.RandomQuestion;
+import com.example.backend.knowledge.question.application.dto.RandomWeightStats;
+import com.example.backend.knowledge.question.domain.model.QuestionRandomWeight;
+import com.example.backend.knowledge.shared.domain.service.InverseWeightRandomSelector;
+import com.example.backend.knowledge.shared.domain.service.InverseWeightRandomSelector.WeightedEntry;
+import java.time.LocalDateTime;
 import com.example.backend.knowledge.question.domain.model.EntryType;
 import com.example.backend.knowledge.question.domain.model.KnowledgeQuestion;
 import com.example.backend.knowledge.question.domain.repository.KnowledgeQuestionRepository;
@@ -24,20 +29,30 @@ public class KnowledgeQuestionApplicationService {
     private final KnowledgeQuestionRepository repository;
     private final KnowledgeTopicRepository topicRepository;
     private final KnowledgeTagRepository tagRepository;
+    private final InverseWeightRandomSelector randomSelector;
 
     /** 兼容既有单元测试的二参数构造器。 */
     public KnowledgeQuestionApplicationService(KnowledgeQuestionRepository repository,
                                                KnowledgeTopicRepository topicRepository) {
-        this(repository, topicRepository, null);
+        this(repository, topicRepository, null, new InverseWeightRandomSelector());
+    }
+
+    /** 兼容既有单元测试的三参数构造器。 */
+    public KnowledgeQuestionApplicationService(KnowledgeQuestionRepository repository,
+                                               KnowledgeTopicRepository topicRepository,
+                                               KnowledgeTagRepository tagRepository) {
+        this(repository, topicRepository, tagRepository, new InverseWeightRandomSelector());
     }
 
     @Autowired
     public KnowledgeQuestionApplicationService(KnowledgeQuestionRepository repository,
                                                KnowledgeTopicRepository topicRepository,
-                                               KnowledgeTagRepository tagRepository) {
+                                               KnowledgeTagRepository tagRepository,
+                                               InverseWeightRandomSelector randomSelector) {
         this.repository = repository;
         this.topicRepository = topicRepository;
         this.tagRepository = tagRepository;
+        this.randomSelector = randomSelector == null ? new InverseWeightRandomSelector() : randomSelector;
     }
 
     /** 兼容旧调用方的创建方法。 */
@@ -125,13 +140,58 @@ public class KnowledgeQuestionApplicationService {
         return new QuestionNeighbors(previous, next);
     }
 
-    /** 随机抽取一篇条目，仅返回主键。 */
-    @Transactional(readOnly = true)
+    /**
+     * 随手回顾：按方案 B（相对平方反比）加权随机抽取一篇知识条目并递增该条目权重，权重越小抽中概率越大。
+     * 若仅存在单篇条目则允许回落到当前条目。
+     */
+    @Transactional
     public RandomQuestion random(Long excludeId) {
+        List<QuestionRandomWeight> candidates = repository.findRandomWeightCandidates(excludeId);
+        if ((candidates == null || candidates.isEmpty()) && excludeId != null) {
+            candidates = repository.findRandomWeightCandidates(null);
+        }
+        if (candidates != null && !candidates.isEmpty()) {
+            List<WeightedEntry<Long>> entries = candidates.stream()
+                    .map(item -> new WeightedEntry<>(item.questionId(), item.weight()))
+                    .toList();
+            long selectedId = randomSelector.draw(entries).value();
+            repository.incrementRandomWeight(selectedId, LocalDateTime.now());
+            return new RandomQuestion(selectedId);
+        }
+        // 兼容未提供权重候选查询的历史 Mock 实现
         return repository.findRandomId(excludeId)
                 .or(() -> repository.findRandomId(null))
                 .map(RandomQuestion::new)
                 .orElseThrow(() -> new NoSuchElementException("暂无条目"));
+    }
+
+    /** 查询全库随手回顾权重统计信息（总条目数、已回顾数、累计回顾次数与权重区间）。 */
+    @Transactional(readOnly = true)
+    public RandomWeightStats randomWeightStats() {
+        List<QuestionRandomWeight> candidates = repository.findRandomWeightCandidates(null);
+        if (candidates == null || candidates.isEmpty()) {
+            return new RandomWeightStats(0, 0, 0, 0, 0);
+        }
+        int reviewed = 0;
+        int totalDraws = 0;
+        int minWeight = Integer.MAX_VALUE;
+        int maxWeight = Integer.MIN_VALUE;
+        for (QuestionRandomWeight item : candidates) {
+            if (item.drawCount() > 0) {
+                reviewed++;
+            }
+            totalDraws += item.drawCount();
+            minWeight = Math.min(minWeight, item.weight());
+            maxWeight = Math.max(maxWeight, item.weight());
+        }
+        return new RandomWeightStats(candidates.size(), reviewed, totalDraws, minWeight, maxWeight);
+    }
+
+    /** 重置全库随手回顾权重为统一初始值 1，并返回最新统计信息。 */
+    @Transactional
+    public RandomWeightStats resetRandomWeights() {
+        repository.resetAllRandomWeights();
+        return randomWeightStats();
     }
 
     /** 兼容旧调用方的更新方法。 */

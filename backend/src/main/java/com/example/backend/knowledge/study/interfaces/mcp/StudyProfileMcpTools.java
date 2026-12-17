@@ -2,13 +2,14 @@ package com.example.backend.knowledge.study.interfaces.mcp;
 
 import com.example.backend.knowledge.study.application.StudyProfileManagementService;
 import com.example.backend.knowledge.study.application.StudyProfileManagementService.SaveStudyProfileCommand;
+import com.example.backend.knowledge.study.application.StudyProfileManagementService.ScopeWeightSummary;
 import com.example.backend.knowledge.study.application.StudyProfileManagementService.StudyProfileDetail;
 import java.util.List;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 
-/** 学习画像管理 MCP 工具层（二期）：查询详情、创建或更新画像、切换默认激活画像。 */
+/** 学习画像管理 MCP 工具层：查询详情、创建或更新画像、切换默认激活画像以及管理出题范围权重。 */
 @Component
 public class StudyProfileMcpTools {
     private final StudyProfileManagementService managementService;
@@ -43,5 +44,21 @@ public class StudyProfileMcpTools {
     public StudyProfileDetail setDefaultStudyProfile(
             @McpToolParam(description = "要设为默认的学习画像标识 profileCode", required = true) String profileCode) {
         return managementService.setDefault(profileCode);
+    }
+
+    /** 只读查询指定学习画像出题范围的权重分布与实时抽中概率。 */
+    @McpTool(name = "get_quiz_scope_weights", description = "只读查询指定学习画像出题范围的权重分布、累计抽中次数与实时抽中概率（权重越小概率越大）；不传 profileCode 时使用默认画像。")
+    public ScopeWeightSummary getQuizScopeWeights(
+            @McpToolParam(description = "可选，学习画像标识，缺省使用默认画像", required = false) String profileCode,
+            @McpToolParam(description = "可选，出题范围来源：profile、kb_category 或 kb_topic", required = false) String scopeSource) {
+        return managementService.getScopeWeights(profileCode, scopeSource);
+    }
+
+    /** 重置指定学习画像出题范围的全部权重为初始值 1。 */
+    @McpTool(name = "reset_quiz_scope_weights", description = "将指定学习画像出题范围的全部条目权重重置为初始值 1 并清空抽中计数，开启新一轮均匀随机出题。")
+    public ScopeWeightSummary resetQuizScopeWeights(
+            @McpToolParam(description = "可选，学习画像标识，缺省使用默认画像", required = false) String profileCode,
+            @McpToolParam(description = "可选，出题范围来源：profile、kb_category 或 kb_topic", required = false) String scopeSource) {
+        return managementService.resetScopeWeights(profileCode, scopeSource);
     }
 }

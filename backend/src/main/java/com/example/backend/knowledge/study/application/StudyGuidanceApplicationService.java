@@ -6,17 +6,25 @@ import com.example.backend.knowledge.search.application.KnowledgeSearchResult;
 import com.example.backend.knowledge.search.application.KnowledgeSearchService;
 import com.example.backend.knowledge.study.domain.model.QuizPreparation;
 import com.example.backend.knowledge.study.domain.model.QuizScopeSource;
+import com.example.backend.knowledge.study.domain.model.QuizScopeWeight;
 import com.example.backend.knowledge.study.domain.model.StudyProfile;
+import com.example.backend.knowledge.study.domain.repository.QuizScopeWeightRepository;
 import com.example.backend.knowledge.study.domain.repository.StudyProfileRepository;
 import com.example.backend.knowledge.study.domain.service.QuizScopeDrawDomainService;
 import com.example.backend.knowledge.topic.domain.model.KnowledgeTopic;
 import com.example.backend.knowledge.topic.domain.repository.KnowledgeTopicRepository;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 学习与出题引导应用服务：负责编排学习画像解析、服务端随机抽选、已有条目去重提示以及规则模板渲染。
+ * 学习与出题引导应用服务：负责编排学习画像解析、方案 B 反比加权随机抽选、权重递增持久化、已有条目去重提示以及规则模板渲染。
  */
 @Service
 public class StudyGuidanceApplicationService {
@@ -35,15 +43,33 @@ public class StudyGuidanceApplicationService {
     private final KnowledgeSearchService searchService;
     private final StudyAnswerSkills answerSkills;
     private final com.example.backend.knowledge.setup.domain.McpSetupRepository setupRepository;
+    private final QuizScopeWeightRepository weightRepository;
 
+    /** 兼容历史测试的 8 参数构造器（无权重仓储时自动退化为等权抽选）。 */
     public StudyGuidanceApplicationService(
             StudyProfileRepository profileRepository,
             QuizScopeDrawDomainService drawDomainService,
             StudyPromptTemplateLoader templateLoader,
             KnowledgeCategoryRepository categoryRepository,
             KnowledgeTopicRepository topicRepository,
-            KnowledgeSearchService searchService, StudyAnswerSkills answerSkills,
+            KnowledgeSearchService searchService,
+            StudyAnswerSkills answerSkills,
             com.example.backend.knowledge.setup.domain.McpSetupRepository setupRepository) {
+        this(profileRepository, drawDomainService, templateLoader, categoryRepository,
+                topicRepository, searchService, answerSkills, setupRepository, null);
+    }
+
+    @Autowired
+    public StudyGuidanceApplicationService(
+            StudyProfileRepository profileRepository,
+            QuizScopeDrawDomainService drawDomainService,
+            StudyPromptTemplateLoader templateLoader,
+            KnowledgeCategoryRepository categoryRepository,
+            KnowledgeTopicRepository topicRepository,
+            KnowledgeSearchService searchService,
+            StudyAnswerSkills answerSkills,
+            com.example.backend.knowledge.setup.domain.McpSetupRepository setupRepository,
+            QuizScopeWeightRepository weightRepository) {
         this.profileRepository = profileRepository;
         this.drawDomainService = drawDomainService;
         this.templateLoader = templateLoader;
@@ -52,6 +78,7 @@ public class StudyGuidanceApplicationService {
         this.searchService = searchService;
         this.answerSkills = answerSkills;
         this.setupRepository = setupRepository;
+        this.weightRepository = weightRepository;
     }
 
     /** 面向 MCP 查询工具的学习画像摘要视图。 */
@@ -66,16 +93,18 @@ public class StudyGuidanceApplicationService {
     }
 
     /**
-     * 准备单次出题引导文本：确定画像与方向，必要时查询已有条目去重提示，并拼接出题红线。
+     * 准备单次出题引导文本：确定画像与方向，更新出题范围权重，查询已有条目去重提示，并拼接出题红线。
      */
+    @Transactional
     public String prepareQuizGuidance(String topic, String profileCode, String scopeSource, Boolean includeExistingHints) {
         QuizPreparation preparation = prepareQuiz(topic, profileCode, scopeSource, includeExistingHints);
         return renderQuizGuidance(preparation);
     }
 
     /**
-     * 执行出题方向抽选与去重查询，返回结构化准备结果。
+     * 执行出题方向抽选、权重递增持久化与去重查询，返回结构化准备结果。
      */
+    @Transactional
     public QuizPreparation prepareQuiz(String topic, String profileCode, String scopeSource, Boolean includeExistingHints) {
         StudyProfile profile = resolveProfile(profileCode);
         QuizScopeSource effectiveSource = (scopeSource == null || scopeSource.isBlank())
@@ -85,14 +114,40 @@ public class StudyGuidanceApplicationService {
         boolean userSpecified = topic != null && !topic.isBlank();
         String selectedTopic;
         int candidateCount;
+        Integer previousWeight = null;
+        Integer currentWeight = null;
+
         if (userSpecified) {
             selectedTopic = topic.trim();
             candidateCount = 1;
+            // 用户显式指定方向时，若命中当前出题范围候选集则同步累加权重，保持随机复习节奏准确
+            if (weightRepository != null) {
+                List<String> candidates = tryResolveCandidates(profile, effectiveSource);
+                String matched = matchCandidate(candidates, selectedTopic);
+                if (matched != null) {
+                    weightRepository.initializeMissing(profile.profileCode(), effectiveSource, candidates);
+                    int before = findTopicWeight(profile.profileCode(), effectiveSource, matched);
+                    weightRepository.incrementWeight(profile.profileCode(), effectiveSource, matched, LocalDateTime.now());
+                    previousWeight = before;
+                    currentWeight = before + 1;
+                }
+            }
         } else {
-            List<String> candidates = resolveCandidates(profile, effectiveSource);
-            QuizScopeDrawDomainService.DrawResult drawResult = drawDomainService.draw(candidates);
-            selectedTopic = drawResult.selectedTopic();
-            candidateCount = drawResult.candidateCount();
+            List<String> candidates = drawDomainService.normalizeCandidates(resolveCandidates(profile, effectiveSource));
+            if (weightRepository != null) {
+                weightRepository.initializeMissing(profile.profileCode(), effectiveSource, candidates);
+                List<QuizScopeWeight> weightedList = loadOrderedWeights(profile.profileCode(), effectiveSource, candidates);
+                QuizScopeDrawDomainService.WeightedDrawResult drawResult = drawDomainService.drawWeighted(weightedList);
+                selectedTopic = drawResult.selectedTopic();
+                candidateCount = drawResult.candidateCount();
+                weightRepository.incrementWeight(profile.profileCode(), effectiveSource, selectedTopic, LocalDateTime.now());
+                previousWeight = drawResult.previousWeight();
+                currentWeight = drawResult.previousWeight() + 1;
+            } else {
+                QuizScopeDrawDomainService.DrawResult drawResult = drawDomainService.draw(candidates);
+                selectedTopic = drawResult.selectedTopic();
+                candidateCount = drawResult.candidateCount();
+            }
         }
 
         boolean shouldQueryHints = includeExistingHints == null || includeExistingHints;
@@ -104,7 +159,9 @@ public class StudyGuidanceApplicationService {
                 selectedTopic,
                 userSpecified,
                 candidateCount,
-                existingTitles);
+                existingTitles,
+                previousWeight,
+                currentWeight);
     }
 
     /**
@@ -204,6 +261,53 @@ public class StudyGuidanceApplicationService {
         };
     }
 
+    private List<String> tryResolveCandidates(StudyProfile profile, QuizScopeSource source) {
+        try {
+            return drawDomainService.normalizeCandidates(resolveCandidates(profile, source));
+        } catch (IllegalStateException ex) {
+            return List.of();
+        }
+    }
+
+    private String matchCandidate(List<String> candidates, String specifiedTopic) {
+        if (candidates == null || candidates.isEmpty() || specifiedTopic == null || specifiedTopic.isBlank()) {
+            return null;
+        }
+        String target = specifiedTopic.trim();
+        for (String candidate : candidates) {
+            if (candidate.equals(target)) {
+                return candidate;
+            }
+        }
+        for (String candidate : candidates) {
+            if (candidate.equalsIgnoreCase(target)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private List<QuizScopeWeight> loadOrderedWeights(String profileCode, QuizScopeSource source, List<String> candidates) {
+        Map<String, QuizScopeWeight> persisted = new LinkedHashMap<>();
+        for (QuizScopeWeight row : weightRepository.findByProfileAndSource(profileCode, source)) {
+            persisted.putIfAbsent(row.topicName(), row);
+        }
+        List<QuizScopeWeight> ordered = new ArrayList<>(candidates.size());
+        for (String topic : candidates) {
+            QuizScopeWeight found = persisted.get(topic);
+            ordered.add(found != null ? found : QuizScopeWeight.initial(profileCode, source, topic));
+        }
+        return ordered;
+    }
+
+    private int findTopicWeight(String profileCode, QuizScopeSource source, String topicName) {
+        return weightRepository.findByProfileAndSource(profileCode, source).stream()
+                .filter(row -> row.topicName().equals(topicName))
+                .map(QuizScopeWeight::weight)
+                .findFirst()
+                .orElse(QuizScopeWeight.initial(profileCode, source, topicName).weight());
+    }
+
     private List<String> findExistingTitleHints(String selectedTopic) {
         if (searchService == null || selectedTopic == null || selectedTopic.isBlank()) {
             return List.of();
@@ -271,10 +375,19 @@ public class StudyGuidanceApplicationService {
                 .append("（`").append(preparation.profileCode()).append("`）\n");
         sb.append("- **本次锁定方向**：**").append(preparation.selectedTopic()).append("**");
         if (preparation.userSpecified()) {
-            sb.append("（用户指定方向）\n");
+            if (preparation.hasWeightUpdate()) {
+                sb.append("（用户指定方向，已同步更新出题范围权重 ")
+                        .append(preparation.previousWeight()).append(" → ").append(preparation.currentWeight()).append("）\n");
+            } else {
+                sb.append("（用户指定方向）\n");
+            }
         } else {
-            sb.append("（服务端高精度时间戳随机抽选，范围来源 `").append(preparation.scopeSource().code())
-                    .append("`，候选总数 ").append(preparation.candidateCount()).append(" 项）\n");
+            sb.append("（服务端加权随机抽选，权重越小概率越大，范围来源 `").append(preparation.scopeSource().code())
+                    .append("`，候选总数 ").append(preparation.candidateCount()).append(" 项");
+            if (preparation.hasWeightUpdate()) {
+                sb.append("，本次权重 ").append(preparation.previousWeight()).append(" → ").append(preparation.currentWeight());
+            }
+            sb.append("）\n");
         }
 
         if (!preparation.existingTitles().isEmpty()) {

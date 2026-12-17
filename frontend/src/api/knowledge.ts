@@ -255,3 +255,24 @@ export async function getRandomQuestion(excludeId?: number): Promise<RandomQuest
   const { data } = await client.get<RandomQuestion>('/questions/random', { params: excludeId ? { excludeId } : undefined })
   return data
 }
+
+/** 随手回顾权重统计信息。 */
+export interface RandomWeightStats {
+  totalQuestions: number
+  reviewedQuestions: number
+  totalDraws: number
+  minWeight: number
+  maxWeight: number
+}
+
+/** 查询随手回顾全库权重统计。 */
+export async function getRandomWeightStats(): Promise<RandomWeightStats> {
+  const { data } = await client.get<RandomWeightStats>('/questions/random/stats')
+  return data
+}
+
+/** 重置全库随手回顾权重为初始值 1。 */
+export async function resetRandomWeights(): Promise<RandomWeightStats> {
+  const { data } = await client.post<RandomWeightStats>('/questions/random/weights/reset')
+  return data
+}

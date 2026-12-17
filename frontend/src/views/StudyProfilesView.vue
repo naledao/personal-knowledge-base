@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import {
   AlertCircle,
   CheckCircle2,
@@ -9,21 +9,26 @@ import {
   Save,
   SlidersHorizontal,
   Star,
+  ArrowUpDown,
+  RotateCcw,
   Trash2,
 } from '@lucide/vue'
 import {
   deleteStudyProfile,
   extractStudyProfileError,
+  getStudyScopeWeights,
   listStudyProfiles,
+  resetStudyScopeWeights,
   saveStudyProfile,
   setDefaultStudyProfile,
   type QuizScopeSource,
   type StudyProfileDetail,
+  type StudyScopeWeightSummary,
 } from '../api/studyProfiles'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
 
-type HelpKey = 'overview' | 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule'
+type HelpKey = 'overview' | 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule' | 'weights'
 
 const HELP_CONTENT: Record<HelpKey, { title: string; items: string[] }> = {
   overview: {
@@ -53,7 +58,7 @@ const HELP_CONTENT: Record<HelpKey, { title: string; items: string[] }> = {
     title: '自定义出题大纲',
     items: [
       '每行输入一个考察方向或知识点名称，保存时会自动去除空行和重复项。',
-      '当出题范围来源为「自定义大纲」时，服务端会基于高精度时间戳在全部条目中等概率抽选。',
+      '当出题范围来源为「自定义大纲」时，全部条目初始权重均为 1；每抽中一次权重加 1，权重越小抽中概率越大。',
     ],
   },
   techStackRule: {
@@ -61,6 +66,15 @@ const HELP_CONTENT: Record<HelpKey, { title: string; items: string[] }> = {
     items: [
       '当 AI 解答题目或讲解原理时，将优先遵循此处声明的技术栈约束（例如后端默认 Java 生态、前端默认 Vue 生态）。',
       '留空表示不限定技术栈，由 AI 根据场景选择主流方案。',
+    ],
+  },
+  weights: {
+    title: '出题权重与抽中概率说明',
+    items: [
+      '出题范围内的每一项初始权重统一为 1，初始阶段所有方向抽中概率完全一致。',
+      '每抽中一次某个方向（含用户手动指定且命中当前范围），该方向权重加 1、累计抽中次数加 1。',
+      '抽中概率采用相对平方反比（方案 B）：以当前最小权重为基准计算差值 Δ，得分 = 1 / (1 + min(Δ, 10))²，权重越小的方向抽中概率越高。',
+      '点击「重置权重」可将当前范围来源下的全部条目恢复为初始权重 1，开启新一轮均匀复习。',
     ],
   },
   explainStyleRule: {
@@ -87,6 +101,13 @@ const selectedCode = ref<string>('')
 const successMessage = ref('')
 const errorMessage = ref('')
 const activeHelpKey = ref<HelpKey | null>(null)
+const weightSummary = ref<StudyScopeWeightSummary | null>(null)
+const weightsLoading = ref(false)
+const weightsResetting = ref(false)
+const weightsError = ref('')
+const weightKeyword = ref('')
+const weightSortOrder = ref<'asc' | 'desc'>('asc')
+let weightRequestSeq = 0
 
 const form = reactive({
   profileCode: '',
@@ -112,6 +133,71 @@ const parsedTopics = computed(() => {
 })
 
 const activeHelp = computed(() => (activeHelpKey.value ? HELP_CONTENT[activeHelpKey.value] : null))
+
+const filteredWeightItems = computed(() => {
+  const items = weightSummary.value?.items ?? []
+  const q = weightKeyword.value.trim().toLowerCase()
+  const matched = q ? items.filter((item) => item.topicName.toLowerCase().includes(q)) : [...items]
+  if (weightSortOrder.value === 'desc') {
+    return matched.sort((a, b) => b.weight - a.weight || b.drawCount - a.drawCount)
+  }
+  return matched.sort((a, b) => a.weight - b.weight || b.drawProbability - a.drawProbability)
+})
+
+const maxWeightProbability = computed(() => {
+  const items = weightSummary.value?.items ?? []
+  return items.reduce((max, item) => Math.max(max, item.drawProbability), 0)
+})
+
+function formatProbability(probability: number): string {
+  return `${(probability * 100).toFixed(2)}%`
+}
+
+function formatDrawnTime(value: string | null): string {
+  if (!value) return '—'
+  return value.replace('T', ' ').slice(5, 16)
+}
+
+async function loadScopeWeights(profileCode = selectedCode.value, scopeSource = form.scopeSource) {
+  if (!profileCode || isCreating.value) {
+    weightSummary.value = null
+    weightsError.value = ''
+    return
+  }
+  const reqId = ++weightRequestSeq
+  weightsLoading.value = true
+  weightsError.value = ''
+  try {
+    const data = await getStudyScopeWeights(profileCode, scopeSource)
+    if (reqId === weightRequestSeq) {
+      weightSummary.value = data
+    }
+  } catch (err) {
+    if (reqId === weightRequestSeq) {
+      weightsError.value = extractStudyProfileError(err, '加载出题权重失败。')
+    }
+  } finally {
+    if (reqId === weightRequestSeq) {
+      weightsLoading.value = false
+    }
+  }
+}
+
+async function handleResetWeights() {
+  if (!selectedCode.value || isCreating.value || weightsResetting.value) return
+  if (!window.confirm('确定将当前范围来源下的全部出题权重重置为初始值 1 吗？')) return
+  clearNotice()
+  weightsResetting.value = true
+  weightsError.value = ''
+  try {
+    weightSummary.value = await resetStudyScopeWeights(selectedCode.value, form.scopeSource)
+    successMessage.value = '已重置当前出题范围权重。'
+  } catch (err) {
+    weightsError.value = extractStudyProfileError(err, '重置出题权重失败。')
+  } finally {
+    weightsResetting.value = false
+  }
+}
 
 function openHelp(key: HelpKey) {
   activeHelpKey.value = key
@@ -146,6 +232,7 @@ function fillForm(profile: StudyProfileDetail) {
   form.topicsText = profile.topics.join('\n')
   form.techStackRule = profile.techStackRule
   form.explainStyleRule = profile.explainStyleRule
+  void loadScopeWeights(profile.profileCode, profile.scopeSource)
 }
 
 function startCreate() {
@@ -159,6 +246,8 @@ function startCreate() {
   form.topicsText = ''
   form.techStackRule = ''
   form.explainStyleRule = ''
+  weightSummary.value = null
+  weightsError.value = ''
 }
 
 async function loadProfiles(preferredCode?: string) {
@@ -243,6 +332,15 @@ async function handleDelete(profile: StudyProfileDetail) {
     actingCode.value = null
   }
 }
+
+watch(
+  () => form.scopeSource,
+  (nextSource) => {
+    if (!isCreating.value && selectedCode.value) {
+      void loadScopeWeights(selectedCode.value, nextSource)
+    }
+  },
+)
 
 onMounted(() => {
   void loadProfiles()
@@ -330,6 +428,7 @@ onMounted(() => {
           </div>
         </aside>
 
+        <div class="editor-column">
         <form class="profile-editor" @submit.prevent="handleSave">
           <div class="editor-grid">
             <div class="field">
@@ -424,6 +523,104 @@ onMounted(() => {
             </button>
           </div>
         </form>
+
+        <section v-if="!isCreating && selectedCode" class="weight-card" aria-labelledby="weight-panel-title">
+          <div class="weight-head">
+            <div class="label-with-help">
+              <h2 id="weight-panel-title">出题权重分布</h2>
+              <HelpButton size="sm" label="查看出题权重说明" @click="openHelp('weights')" />
+            </div>
+            <div class="weight-actions">
+              <button type="button" class="mini-btn" :disabled="weightsLoading" @click="loadScopeWeights()">
+                <RefreshCw :size="13" :class="{ 'is-spin': weightsLoading }" />
+                <span>刷新</span>
+              </button>
+              <button
+                type="button"
+                class="mini-btn is-danger"
+                :disabled="weightsResetting || !weightSummary || weightSummary.totalCount === 0"
+                @click="handleResetWeights"
+              >
+                <LoaderCircle v-if="weightsResetting" :size="13" class="is-spin" />
+                <RotateCcw v-else :size="13" />
+                <span>重置权重</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="weightsError" class="banner is-error" role="alert">
+            <AlertCircle :size="15" />
+            <span>{{ weightsError }}</span>
+          </div>
+
+          <div v-if="weightSummary" class="weight-stats">
+            <span class="stat-pill">共 {{ weightSummary.totalCount }} 项</span>
+            <span class="stat-pill">累计抽题 {{ weightSummary.totalDraws }} 次</span>
+            <span v-if="weightSummary.totalCount > 0" class="stat-pill">权重 {{ weightSummary.minWeight }} ~ {{ weightSummary.maxWeight }}</span>
+          </div>
+
+          <div v-if="weightSummary && weightSummary.totalCount > 0" class="weight-toolbar">
+            <input
+              v-model="weightKeyword"
+              type="search"
+              class="weight-search"
+              placeholder="筛选方向"
+              aria-label="筛选出题方向"
+            />
+            <button
+              type="button"
+              class="mini-btn"
+              @click="weightSortOrder = weightSortOrder === 'asc' ? 'desc' : 'asc'"
+            >
+              <ArrowUpDown :size="13" />
+              <span>{{ weightSortOrder === 'asc' ? '低权重优先' : '高权重优先' }}</span>
+            </button>
+          </div>
+
+          <div v-if="weightsLoading && !weightSummary" class="weight-empty">
+            <LoaderCircle :size="16" class="is-spin" />
+            <span>加载权重分布…</span>
+          </div>
+          <div v-else-if="!weightSummary || weightSummary.totalCount === 0" class="weight-empty">
+            <span>当前范围暂无条目</span>
+          </div>
+          <div v-else-if="filteredWeightItems.length === 0" class="weight-empty">
+            <span>无匹配方向</span>
+          </div>
+          <div v-else class="weight-table-wrap">
+            <table class="weight-table">
+              <thead>
+                <tr>
+                  <th>方向</th>
+                  <th>权重</th>
+                  <th>已抽</th>
+                  <th>抽中概率</th>
+                  <th>最近抽中</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in filteredWeightItems" :key="item.topicName">
+                  <td class="col-topic">{{ item.topicName }}</td>
+                  <td><span class="weight-badge">{{ item.weight }}</span></td>
+                  <td>{{ item.drawCount }}</td>
+                  <td class="col-prob">
+                    <div class="prob-cell">
+                      <span>{{ formatProbability(item.drawProbability) }}</span>
+                      <span class="prob-bar">
+                        <span
+                          class="prob-fill"
+                          :style="{ width: `${maxWeightProbability > 0 ? Math.max(4, (item.drawProbability / maxWeightProbability) * 100) : 0}%` }"
+                        />
+                      </span>
+                    </div>
+                  </td>
+                  <td class="col-time">{{ formatDrawnTime(item.lastDrawnAt) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        </div>
       </div>
     </div>
 
@@ -482,6 +679,28 @@ onMounted(() => {
 .help-modal-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.6; color: #334155; }
 .is-spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.editor-column { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.weight-card { display: flex; flex-direction: column; gap: 12px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; background: #fff; }
+.weight-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.weight-head h2 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
+.weight-actions { display: flex; align-items: center; gap: 6px; }
+.weight-stats { display: flex; flex-wrap: wrap; gap: 6px; }
+.stat-pill { font-size: 12px; color: #334155; background: #f1f5f9; padding: 3px 9px; border-radius: 999px; font-weight: 600; }
+.weight-toolbar { display: flex; align-items: center; gap: 8px; }
+.weight-search { flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 10px; font-size: 13px; color: #0f172a; background: #fff; }
+.weight-empty { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 20px 0; font-size: 13px; color: #64748b; }
+.weight-table-wrap { max-height: 340px; overflow: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+.weight-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.weight-table th, .weight-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #f1f5f9; white-space: nowrap; }
+.weight-table th { position: sticky; top: 0; background: #f8fafc; color: #475569; font-weight: 600; z-index: 1; }
+.weight-table tr:last-child td { border-bottom: none; }
+.col-topic { white-space: normal; word-break: break-word; color: #0f172a; font-weight: 500; min-width: 140px; }
+.weight-badge { display: inline-block; min-width: 24px; text-align: center; padding: 1px 7px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-weight: 700; }
+.col-prob { min-width: 120px; }
+.prob-cell { display: flex; flex-direction: column; gap: 4px; color: #334155; }
+.prob-bar { display: block; width: 100%; height: 5px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.prob-fill { display: block; height: 100%; border-radius: 999px; background: #2563eb; }
+.col-time { color: #64748b; font-size: 12px; }
 @media (max-width: 820px) {
   .study-layout, .editor-grid { grid-template-columns: 1fr; }
   .study-card { padding: 14px; }

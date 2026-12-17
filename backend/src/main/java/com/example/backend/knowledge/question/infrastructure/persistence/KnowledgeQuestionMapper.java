@@ -1,5 +1,6 @@
 package com.example.backend.knowledge.question.infrastructure.persistence;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import org.apache.ibatis.annotations.*;
 
@@ -80,6 +81,24 @@ public interface KnowledgeQuestionMapper {
             + "<if test='excludeId != null'>WHERE id &lt;&gt; #{excludeId}</if> "
             + "ORDER BY RAND() LIMIT 1</script>")
     Long findRandomId(@Param("excludeId") Long excludeId);
+
+    /** 查询随手回顾全部候选条目及当前权重（未记录的条目通过 COALESCE 默认返回初始权重 1）。 */
+    @Select("<script>SELECT q.id AS questionId, COALESCE(w.weight, 1) AS weight, COALESCE(w.draw_count, 0) AS drawCount "
+            + "FROM knowledge_question q "
+            + "LEFT JOIN knowledge_question_random_weight w ON w.question_id = q.id "
+            + "<if test='excludeId != null'>WHERE q.id &lt;&gt; #{excludeId}</if> "
+            + "ORDER BY q.id ASC</script>")
+    List<QuestionRandomWeightRow> findRandomWeightCandidates(@Param("excludeId") Long excludeId);
+
+    /** 原子递增指定知识条目的随手回顾权重与累计次数。 */
+    @Insert("INSERT INTO knowledge_question_random_weight (question_id, weight, draw_count, last_drawn_at) "
+            + "VALUES (#{questionId}, 2, 1, #{drawnAt}) "
+            + "ON DUPLICATE KEY UPDATE weight = weight + 1, draw_count = draw_count + 1, last_drawn_at = VALUES(last_drawn_at)")
+    int incrementRandomWeight(@Param("questionId") long questionId, @Param("drawnAt") LocalDateTime drawnAt);
+
+    /** 清空随手回顾权重表，使所有知识条目恢复统一初始权重 1。 */
+    @Delete("DELETE FROM knowledge_question_random_weight")
+    int resetAllRandomWeights();
 
     /** 按主键游标分批查询尚未回填纯文本检索列的历史记录。 */
     @Select("SELECT " + COLUMNS + " FROM knowledge_question q "

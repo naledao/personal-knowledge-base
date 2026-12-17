@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.example.backend.knowledge.study.domain.model.QuizScopeSource;
+import com.example.backend.knowledge.study.domain.model.QuizScopeWeight;
+import com.example.backend.knowledge.study.domain.model.WeightedTopicCandidate;
 import org.junit.jupiter.api.Test;
 
 /** 验证出题范围随机抽选领域服务的边界校验、去重保序与分布均匀性。 */
@@ -47,5 +50,25 @@ class QuizScopeDrawDomainServiceTests {
         for (String key : candidates) {
             assertThat(counts.get(key)).isBetween(350, 650);
         }
+    }
+
+    @Test
+    void evaluatesProbabilitiesAndDrawsLowerWeightMoreOften() {
+        List<QuizScopeWeight> weights = List.of(
+                new QuizScopeWeight("demo", QuizScopeSource.PROFILE, "JVM", 1, 0, null),
+                new QuizScopeWeight("demo", QuizScopeSource.PROFILE, "Redis", 3, 2, null));
+        List<WeightedTopicCandidate> evaluated = service.evaluateProbabilities(weights);
+        assertThat(evaluated).hasSize(2);
+        assertThat(evaluated.get(0).drawProbability()).isGreaterThan(evaluated.get(1).drawProbability());
+        assertThat(evaluated.get(0).drawProbability() + evaluated.get(1).drawProbability())
+                .isCloseTo(1.0d, org.assertj.core.api.Assertions.within(1e-9));
+
+        int jvmHits = 0;
+        for (int i = 0; i < 1000; i++) {
+            if ("JVM".equals(service.drawWeighted(weights).selectedTopic())) {
+                jvmHits++;
+            }
+        }
+        assertThat(jvmHits).isGreaterThan(800);
     }
 }

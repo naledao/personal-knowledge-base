@@ -16,6 +16,26 @@ export interface StudyProfileDetail {
 }
 
 /** 保存或更新学习画像请求体。 */
+/** 单个出题范围条目的权重与实时抽中概率。 */
+export interface StudyScopeWeightItem {
+  topicName: string
+  weight: number
+  drawCount: number
+  drawProbability: number
+  lastDrawnAt: string | null
+}
+
+/** 学习画像出题范围权重分布与统计摘要。 */
+export interface StudyScopeWeightSummary {
+  profileCode: string
+  scopeSource: QuizScopeSource
+  totalCount: number
+  totalDraws: number
+  minWeight: number
+  maxWeight: number
+  items: StudyScopeWeightItem[]
+}
+
 export interface SaveStudyProfileRequest {
   name: string
   isDefault: boolean
@@ -71,6 +91,28 @@ export async function saveStudyProfile(
 
 export async function setDefaultStudyProfile(profileCode: string): Promise<StudyProfileDetail> {
   const { data } = await client.post<StudyProfileDetail>(`/study-profiles/${encodeURIComponent(profileCode)}/default`)
+  return data
+}
+
+export async function getStudyScopeWeights(
+  profileCode: string,
+  scopeSource?: QuizScopeSource,
+): Promise<StudyScopeWeightSummary> {
+  const { data } = await client.get<StudyScopeWeightSummary>(
+    `/study-profiles/${encodeURIComponent(profileCode)}/weights`,
+    { params: scopeSource ? { scopeSource } : undefined },
+  )
+  return data
+}
+
+export async function resetStudyScopeWeights(
+  profileCode: string,
+  scopeSource?: QuizScopeSource,
+): Promise<StudyScopeWeightSummary> {
+  const { data } = await client.post<StudyScopeWeightSummary>(
+    `/study-profiles/${encodeURIComponent(profileCode)}/weights/reset`,
+    scopeSource ? { scopeSource } : {},
+  )
   return data
 }
 
