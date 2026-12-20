@@ -63,14 +63,15 @@ class McpSetupPostQuizActionTests {
                     inv.getArgument(4), inv.getArgument(5), inv.getArgument(6)));
             return true;
         });
-        when(repository.updatePostQuizAction(anyLong(), any())).thenAnswer(inv -> {
+        when(repository.updatePostQuizAction(anyLong(), any(), any())).thenAnswer(inv -> {
             long expected = inv.getArgument(0);
             String action = inv.getArgument(1);
+            String draftJson = inv.getArgument(2);
             McpSetupState cur = stateRef.get();
             if (cur.revision() != expected) {
                 return false;
             }
-            stateRef.set(new McpSetupState(cur.revision() + 1, cur.schemaVersion(), cur.activeRevision(), cur.draftJson(),
+            stateRef.set(new McpSetupState(cur.revision() + 1, cur.schemaVersion(), cur.activeRevision(), draftJson,
                     cur.committedDraftRevision(), cur.committedRequestId(), cur.answerSkillCode(), cur.answerMode(),
                     cur.answerPrompt(), cur.organizePreference(), action));
             return true;
@@ -106,7 +107,7 @@ class McpSetupPostQuizActionTests {
         var saved = service.updatePostQuizAction("  出题后记录到学习日志  ");
         assertThat(saved.postQuizAction()).isEqualTo("出题后记录到学习日志");
         assertThat(saved.revision()).isEqualTo(2L);
-        verify(repository).updatePostQuizAction(eq(1L), eq("出题后记录到学习日志"));
+        verify(repository).updatePostQuizAction(eq(1L), eq("出题后记录到学习日志"), eq(null));
 
         var cleared = service.updatePostQuizAction("   ");
         assertThat(cleared.postQuizAction()).isEmpty();
@@ -115,5 +116,23 @@ class McpSetupPostQuizActionTests {
         assertThatThrownBy(() -> service.updatePostQuizAction("a".repeat(4001)))
                 .isInstanceOf(McpSetupException.class)
                 .hasMessageContaining("4000");
+    }
+
+    @Test
+    void directUpdatePostQuizActionSyncsExistingDraftSoFinishDoesNotOverwrite() {
+        var drafted = service.saveStep(1L, "postQuizAction", "set", "旧草稿动作", null);
+        assertThat(drafted.revision()).isEqualTo(2L);
+
+        var updated = service.updatePostQuizAction("Web 端最新动作");
+        assertThat(updated.postQuizAction()).isEqualTo("Web 端最新动作");
+        assertThat(updated.revision()).isEqualTo(3L);
+
+        var status = service.status();
+        var field = status.fields().stream().filter(f -> "postQuizAction".equals(f.id())).findFirst().orElseThrow();
+        assertThat(field.currentValue()).isEqualTo("Web 端最新动作");
+        assertThat(field.proposedValue()).isEqualTo("Web 端最新动作");
+
+        service.finish(updated.revision(), "req-sync");
+        assertThat(service.getPostQuizActionSettings().postQuizAction()).isEqualTo("Web 端最新动作");
     }
 }

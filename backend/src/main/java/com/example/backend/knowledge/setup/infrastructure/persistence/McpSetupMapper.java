@@ -41,14 +41,14 @@ public interface McpSetupMapper {
     int complete(@Param("expectedRevision") long expectedRevision, @Param("requestId") String requestId,
             @Param("answerSkillCode") String answerSkillCode, @Param("answerMode") String answerMode,
             @Param("answerPrompt") String answerPrompt, @Param("organizePreference") String organizePreference,
-            @Param("postQuizAction") String postQuizAction);
+            @Param("postQuizAction") String postQuizAction, @Param("draftJson") String draftJson);
 
-    /** 直接更新生效的出题后动作指令并递增版本号，不影响首次设置完成状态与其余设置项。 */
+    /** 直接更新生效的出题后动作指令及同步后的草稿并递增版本号，不影响首次设置完成状态与其余设置项。 */
     @Update("""
-            UPDATE knowledge_mcp_setup SET post_quiz_action = #{postQuizAction,jdbcType=LONGVARCHAR},
+            UPDATE knowledge_mcp_setup SET post_quiz_action = #{postQuizAction,jdbcType=LONGVARCHAR}, draft_json = #{draftJson,jdbcType=LONGVARCHAR},
                 revision = revision + 1
             WHERE scope_key = 'knowledge-base' AND revision = #{expectedRevision}
             """)
     int updatePostQuizAction(@Param("expectedRevision") long expectedRevision,
-            @Param("postQuizAction") String postQuizAction);
+            @Param("postQuizAction") String postQuizAction, @Param("draftJson") String draftJson);
 }

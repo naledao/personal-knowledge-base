@@ -64,14 +64,23 @@ public class McpSetupService {
         return new PostQuizActionSettings(currentPostQuizAction(state), state.revision());
     }
 
-    /** 直接更新生效的出题后动作配置（留空表示清除），通过行锁与版本号保证并发安全。 */
+    /** 直接更新生效的出题后动作配置（留空表示清除），并同步已有未提交草稿中的该字段，避免后续完成设置时被旧草稿覆盖。 */
     @Transactional
     public PostQuizActionSettings updatePostQuizAction(String postQuizAction) {
         McpSetupState state = checked(repository.lock());
         String normalized = postQuizAction == null ? "" : text(postQuizAction, "postQuizAction");
         validatePostQuizAction(normalized);
         String toStore = normalized.isEmpty() ? null : normalized;
-        if (!repository.updatePostQuizAction(state.revision(), toStore)) {
+        String updatedDraftJson = null;
+        if (state.draftJson() != null) {
+            // 若存在未提交的 MCP 设置草稿，同步更新其中的 postQuizAction，保持草稿与最新生效值一致。
+            Draft draft = readDraft(state);
+            Draft synced = new Draft(draft.baseRevision(), draft.defaultBaseline(), draft.targetBaseline(),
+                    draft.candidate(), draft.answerSkillCode(), draft.answerMode(), draft.answerPrompt(),
+                    draft.organizePreference(), normalized);
+            updatedDraftJson = writeDraft(synced);
+        }
+        if (!repository.updatePostQuizAction(state.revision(), toStore, updatedDraftJson)) {
             throw conflict();
         }
         McpSetupState updated = checked(repository.read());

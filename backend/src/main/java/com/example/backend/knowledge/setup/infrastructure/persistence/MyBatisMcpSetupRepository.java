@@ -37,8 +37,8 @@ public class MyBatisMcpSetupRepository implements McpSetupRepository {
     }
 
     @Override
-    public boolean updatePostQuizAction(long expectedRevision, String postQuizAction) {
-        return mapper.updatePostQuizAction(expectedRevision, postQuizAction) == 1;
+    public boolean updatePostQuizAction(long expectedRevision, String postQuizAction, String draftJson) {
+        return mapper.updatePostQuizAction(expectedRevision, postQuizAction, draftJson) == 1;
     }
 
     private static McpSetupState requireState(McpSetupState state) {
