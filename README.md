@@ -162,8 +162,6 @@ cd backend
 
 「出题表述偏好」（`quizPhrasingPreference`）与「出题后动作」（`postQuizAction`）均为全局 MCP 设置，分别用于控制 AI 通过 `prepare_quiz_question` 或 `quiz_question` 出题时的表述风格以及出题完成后的后续动作。两者留空时均无额外约束或动作，支持通过对话「我要设置」或在 Web 端「学习画像」页面（`/study-profiles`）直接查看和编辑，且始终遵守绝不输出答案的红线。
 
-设计见 [MCP 对话设置规划](docs/mcp-setup-design-plan.md)。
-
 项目基于 Spring AI 提供 MCP Server，允许兼容 MCP 的 AI 客户端调用知识库相关工具。
 
 主要工具覆盖以下业务：
@@ -202,59 +200,3 @@ Android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 项目同时提供 `Android/run-android.ps1`，用于 Windows 下的模拟器启动与应用运行，使用前需准备脚本要求的 Android SDK 和 AVD 环境。
-
-## 测试与生产构建
-
-### 后端测试
-
-在 `backend/` 目录执行：
-
-```powershell
-.\mvnw.cmd -Dexec.skip=true test
-```
-
-### 生产构建
-
-在仓库根目录执行以下命令，先构建前端，再将前端产物嵌入 Spring Boot JAR：
-
-```powershell
-cd frontend
-npm ci
-npm run build
-cd ../backend
-.\mvnw.cmd -Dexec.skip=true package
-```
-
-构建产物：`backend/target/backend-0.0.1-SNAPSHOT.jar`。
-
-启动生产服务：
-
-```bash
-java -jar target/backend-0.0.1-SNAPSHOT.jar
-```
-
-生产环境由 Spring Boot 统一托管 Web 静态资源及后端接口，无需单独运行 Vite 服务。Linux / macOS 可将 `mvnw.cmd` 替换为 `./mvnw`。
-
-## 自动部署
-
-项目通过 GitHub Actions 在 `main` 分支更新后触发自动部署，也支持手动触发。
-
-部署流程包括前后端构建、JAR 打包、SSH 与 rsync 增量上传、SHA-256 校验、应用重启、健康检查以及失败时尝试回滚。部署脚本启动应用时限制 JVM 内存（最大堆 256m、元空间 128m）、使用串行 GC，并将 Tomcat 最大线程数设为 10。
-
-详细配置参见 [GitHub Actions 自动部署说明](.github/DEPLOYMENT.md)。
-
-Android 发布流程参见 [Android Release 工作流](.github/workflows/android-release.yml)。
-
-## 开发约定
-
-- 后端遵循 DDD 分层设计，业务逻辑按领域模块组织，代码使用中文注释说明关键逻辑。
-- 数据库结构变更通过新增 Flyway 迁移脚本管理，避免随意修改已执行的迁移文件。
-- 前端保持界面简洁，解释性内容通过点击问号图标按需展示。
-- 敏感配置通过环境变量管理，不写入版本控制。
-
-## 相关文档
-
-- [知识条目详情页设计方案](docs/entry-detail-ui-redesign-plan.md)
-- [紧凑布局设计方案](docs/compact-layout-design-plan.md)
-- [Android 手写笔模式设计方案](docs/android-stylus-mode-design-plan.md)
-- [Android 动效设计方案](docs/android-motion-design-plan.md)
