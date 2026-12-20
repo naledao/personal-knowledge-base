@@ -252,7 +252,6 @@ Android 发布流程参见 [Android Release 工作流](.github/workflows/android
 
 ## 相关文档
 
-- [通用知识库重构方案](docs/general-knowledge-base-refactor-plan.md)
 - [知识条目详情页设计方案](docs/entry-detail-ui-redesign-plan.md)
 - [紧凑布局设计方案](docs/compact-layout-design-plan.md)
 - [Android 手写笔模式设计方案](docs/android-stylus-mode-design-plan.md)
