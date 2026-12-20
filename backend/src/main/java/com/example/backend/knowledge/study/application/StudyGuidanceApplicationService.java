@@ -398,7 +398,14 @@ public class StudyGuidanceApplicationService {
         }
 
         sb.append("\n").append(templateLoader.quizRulesTemplate()).append("\n");
-        String postQuizAction = readPostQuizAction();
+        var setupState = setupRepository.read();
+        String quizPhrasing = normalizeSetupText(setupState.quizPhrasingPreference());
+        if (!quizPhrasing.isEmpty()) {
+            sb.append("\n## 出题表述偏好（已配置）\n\n");
+            sb.append("出题时请遵循以下表述偏好（仍须严格遵守绝不输出答案、解析或提示的红线）：\n\n");
+            sb.append(quizPhrasing).append("\n");
+        }
+        String postQuizAction = normalizeSetupText(setupState.postQuizAction());
         if (!postQuizAction.isEmpty()) {
             sb.append("\n## 出题后动作（已配置）\n\n");
             sb.append("出题完成后请按以下动作执行（仍须严格遵守绝不输出答案、解析或提示的红线）：\n\n");
@@ -407,15 +414,17 @@ public class StudyGuidanceApplicationService {
         sb.append("---\n");
         sb.append("**执行确认**：本次仅围绕「").append(preparation.selectedTopic())
                 .append("」出一道具体、可作答的题；严格按固定格式输出题目，**绝不输出任何答案、解析或提示**。");
+        if (!quizPhrasing.isEmpty()) {
+            sb.append("题目表述请遵循上方「出题表述偏好」。");
+        }
         if (!postQuizAction.isEmpty()) {
             sb.append("完成出题输出后，请按上方「出题后动作」执行。");
         }
         return sb.toString();
     }
 
-    /** 读取当前生效的出题后动作指令；留空或未配置时返回空字符串，不读取未提交草稿。 */
-    private String readPostQuizAction() {
-        String action = setupRepository.read().postQuizAction();
-        return action == null ? "" : action.trim();
+    /** 规范化全局设置中的可选文本，未配置或仅空白时返回空字符串。 */
+    private static String normalizeSetupText(String value) {
+        return value == null ? "" : value.trim();
     }
 }

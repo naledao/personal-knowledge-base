@@ -33,7 +33,7 @@ public class McpSetupTools {
         return result(service::status);
     }
 
-    @McpTool(name = "mcp_setup_save_step", description = "按用户给出的答案保存单项草稿，不改生效值；返回下一步所需的最新 revision。首次沿用整套现有值时先保存 profileCode/use_current；主回答模式用 answerMode，自定义主回答提示词用 answerPrompt，辅助 Skill 用 answerSkill，知识库整理偏好用 organizePreference，可设置、沿用或清空自定义以恢复项目默认；出题后动作使用 postQuizAction，可设置、沿用或清空（留空表示无额外动作）。")
+    @McpTool(name = "mcp_setup_save_step", description = "按用户给出的答案保存单项草稿，不改生效值；返回下一步所需的最新 revision。首次沿用整套现有值时先保存 profileCode/use_current；主回答模式用 answerMode，自定义主回答提示词用 answerPrompt，辅助 Skill 用 answerSkill，知识库整理偏好用 organizePreference，可设置、沿用或清空自定义以恢复项目默认；出题后动作使用 postQuizAction，可设置、沿用或清空（留空表示无额外动作）；出题表述偏好使用 quizPhrasingPreference，可设置、沿用或清空（留空表示无额外偏好）。")
     public CallToolResult saveStep(
             @McpToolParam(description = "当前 revision") long expectedRevision,
             @McpToolParam(description = "设置目录中的字段 ID") String field,

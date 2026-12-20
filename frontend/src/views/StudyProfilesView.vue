@@ -28,12 +28,14 @@ import {
 import {
   extractMcpSetupError,
   getPostQuizActionSettings,
+  getQuizPhrasingPreferenceSettings,
   updatePostQuizActionSettings,
+  updateQuizPhrasingPreferenceSettings,
 } from '../api/mcpSetup'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
 
-type HelpKey = 'overview' | 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule' | 'weights' | 'postQuizAction'
+type HelpKey = 'overview' | 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule' | 'weights' | 'postQuizAction' | 'quizPhrasingPreference'
 
 const HELP_CONTENT: Record<HelpKey, { title: string; items: string[] }> = {
   overview: {
@@ -95,6 +97,14 @@ const HELP_CONTENT: Record<HelpKey, { title: string; items: string[] }> = {
       '用于告诉 AI 在通过 prepare_quiz_question 或 quiz_question 完成出题后要执行的后续动作。',
       '该配置属于全局 MCP 设置，所有学习画像共用一份，与对话中的「我要设置」实时同步。',
       '留空表示无额外动作（保持默认只出题行为）；最多支持 4000 字符，且仍须遵守绝不输出答案的红线。',
+    ],
+  },
+  quizPhrasingPreference: {
+    title: '出题表述偏好（全局 MCP 设置）',
+    items: [
+      '用于告诉 AI 在通过 prepare_quiz_question 或 quiz_question 出题时的语气、题干表达风格或表述习惯。',
+      '该配置属于全局 MCP 设置，所有学习画像共用一份，与对话中的「我要设置」实时同步。',
+      '留空表示无额外偏好（按默认出题规范执行）；最多支持 4000 字符，且仍须遵守绝不输出答案的红线。',
     ],
   },
 }
@@ -401,8 +411,54 @@ async function handleClearPostQuizAction() {
   await handleSavePostQuizAction()
 }
 
+const quizPhrasingLoading = ref(false)
+const quizPhrasingSaving = ref(false)
+const quizPhrasingSaved = ref('')
+const quizPhrasingDraft = ref('')
+const quizPhrasingError = ref('')
+const quizPhrasingSuccess = ref('')
+
+async function loadQuizPhrasingPreference() {
+  quizPhrasingLoading.value = true
+  quizPhrasingError.value = ''
+  try {
+    const res = await getQuizPhrasingPreferenceSettings()
+    quizPhrasingSaved.value = res.quizPhrasingPreference ?? ''
+    quizPhrasingDraft.value = res.quizPhrasingPreference ?? ''
+  } catch (err) {
+    quizPhrasingError.value = extractMcpSetupError(err, '加载出题表述偏好设置失败。')
+  } finally {
+    quizPhrasingLoading.value = false
+  }
+}
+
+async function handleSaveQuizPhrasingPreference() {
+  quizPhrasingError.value = ''
+  quizPhrasingSuccess.value = ''
+  if (quizPhrasingDraft.value.trim().length > 4000) {
+    quizPhrasingError.value = '出题表述偏好不能超过 4000 字符。'
+    return
+  }
+  quizPhrasingSaving.value = true
+  try {
+    const res = await updateQuizPhrasingPreferenceSettings(quizPhrasingDraft.value)
+    quizPhrasingSaved.value = res.quizPhrasingPreference ?? ''
+    quizPhrasingDraft.value = res.quizPhrasingPreference ?? ''
+    quizPhrasingSuccess.value = res.quizPhrasingPreference ? '已保存出题表述偏好设置。' : '已清空出题表述偏好设置。'
+  } catch (err) {
+    quizPhrasingError.value = extractMcpSetupError(err, '保存出题表述偏好设置失败。')
+  } finally {
+    quizPhrasingSaving.value = false
+  }
+}
+
+async function handleClearQuizPhrasingPreference() {
+  quizPhrasingDraft.value = ''
+  await handleSaveQuizPhrasingPreference()
+}
+
 async function refreshAll() {
-  await Promise.all([loadProfiles(), loadPostQuizAction()])
+  await Promise.all([loadProfiles(), loadQuizPhrasingPreference(), loadPostQuizAction()])
 }
 
 onMounted(() => {
@@ -685,6 +741,59 @@ onMounted(() => {
         </section>
         </div>
       </div>
+    </div>
+
+    <div class="study-card post-quiz-card">
+      <header class="post-quiz-head">
+        <div class="label-with-help">
+          <h2 id="quiz-phrasing-title">出题表述偏好</h2>
+          <span class="global-pill">全局 MCP 设置</span>
+          <HelpButton size="sm" label="查看出题表述偏好说明" @click="openHelp('quizPhrasingPreference')" />
+        </div>
+        <span class="char-counter">{{ quizPhrasingDraft.length }} / 4000</span>
+      </header>
+
+      <div v-if="quizPhrasingSuccess" class="banner is-success" role="status">
+        <CheckCircle2 :size="17" />
+        <span>{{ quizPhrasingSuccess }}</span>
+      </div>
+      <div v-if="quizPhrasingError" class="banner is-error" role="alert">
+        <AlertCircle :size="17" />
+        <span>{{ quizPhrasingError }}</span>
+      </div>
+
+      <form class="post-quiz-form" @submit.prevent="handleSaveQuizPhrasingPreference">
+        <div class="field">
+          <textarea
+            id="quiz-phrasing-textarea"
+            v-model="quizPhrasingDraft"
+            rows="3"
+            maxlength="4000"
+            :disabled="quizPhrasingLoading || quizPhrasingSaving"
+            placeholder="留空表示无额外偏好"
+          />
+        </div>
+        <div class="post-quiz-footer">
+          <button
+            type="button"
+            class="ghost-btn"
+            :disabled="quizPhrasingLoading || quizPhrasingSaving || (!quizPhrasingDraft && !quizPhrasingSaved)"
+            @click="handleClearQuizPhrasingPreference"
+          >
+            <Trash2 :size="14" />
+            <span>清空</span>
+          </button>
+          <button
+            type="submit"
+            class="primary-btn"
+            :disabled="quizPhrasingLoading || quizPhrasingSaving"
+          >
+            <LoaderCircle v-if="quizPhrasingSaving" :size="15" class="is-spin" />
+            <Save v-else :size="15" />
+            <span>保存设置</span>
+          </button>
+        </div>
+      </form>
     </div>
 
     <div class="study-card post-quiz-card">

@@ -8,6 +8,12 @@ export interface PostQuizActionSettings {
   revision: number
 }
 
+/** 出题表述偏好设置（对应后端 QuizPhrasingPreferenceSettings）。 */
+export interface QuizPhrasingPreferenceSettings {
+  quizPhrasingPreference: string
+  revision: number
+}
+
 interface ProblemDetailBody {
   detail?: string
   title?: string
@@ -47,6 +53,20 @@ export async function getPostQuizActionSettings(): Promise<PostQuizActionSetting
 export async function updatePostQuizActionSettings(postQuizAction: string): Promise<PostQuizActionSettings> {
   const { data } = await client.put<PostQuizActionSettings>('/mcp-setup/post-quiz-action', {
     postQuizAction,
+  })
+  return data
+}
+
+export async function getQuizPhrasingPreferenceSettings(): Promise<QuizPhrasingPreferenceSettings> {
+  const { data } = await client.get<QuizPhrasingPreferenceSettings>('/mcp-setup/quiz-phrasing-preference')
+  return data
+}
+
+export async function updateQuizPhrasingPreferenceSettings(
+  quizPhrasingPreference: string,
+): Promise<QuizPhrasingPreferenceSettings> {
+  const { data } = await client.put<QuizPhrasingPreferenceSettings>('/mcp-setup/quiz-phrasing-preference', {
+    quizPhrasingPreference,
   })
   return data
 }

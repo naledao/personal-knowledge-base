@@ -37,7 +37,7 @@ class McpSetupPostQuizActionTests {
         defaultProfile = new StudyProfileDetail("java", "Java 面试", true, "profile", List.of("Redis"), "Java", "四步");
         when(profiles.listDetails()).thenReturn(List.of(defaultProfile));
         stateRef = new AtomicReference<>(new McpSetupState(
-                1L, 1, 1L, null, null, null, "eli5", "standard", null, null, null));
+                1L, 1, 1L, null, null, null, "eli5", "standard", null, null, null, null));
         when(repository.read()).thenAnswer(inv -> stateRef.get());
         when(repository.lock()).thenAnswer(inv -> stateRef.get());
         when(repository.saveDraft(anyLong(), any())).thenAnswer(inv -> {
@@ -49,10 +49,10 @@ class McpSetupPostQuizActionTests {
             }
             stateRef.set(new McpSetupState(cur.revision() + 1, cur.schemaVersion(), cur.activeRevision(), draftJson,
                     cur.committedDraftRevision(), cur.committedRequestId(), cur.answerSkillCode(), cur.answerMode(),
-                    cur.answerPrompt(), cur.organizePreference(), cur.postQuizAction()));
+                    cur.answerPrompt(), cur.organizePreference(), cur.postQuizAction(), cur.quizPhrasingPreference()));
             return true;
         });
-        when(repository.complete(anyLong(), any(), any(), any(), any(), any(), any())).thenAnswer(inv -> {
+        when(repository.complete(anyLong(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(inv -> {
             long expected = inv.getArgument(0);
             McpSetupState cur = stateRef.get();
             if (cur.revision() != expected || cur.draftJson() == null) {
@@ -60,7 +60,7 @@ class McpSetupPostQuizActionTests {
             }
             stateRef.set(new McpSetupState(expected + 1, cur.schemaVersion(), expected + 1, null,
                     expected, inv.getArgument(1), inv.getArgument(2), inv.getArgument(3),
-                    inv.getArgument(4), inv.getArgument(5), inv.getArgument(6)));
+                    inv.getArgument(4), inv.getArgument(5), inv.getArgument(6), inv.getArgument(7)));
             return true;
         });
         when(repository.updatePostQuizAction(anyLong(), any(), any())).thenAnswer(inv -> {
@@ -73,7 +73,20 @@ class McpSetupPostQuizActionTests {
             }
             stateRef.set(new McpSetupState(cur.revision() + 1, cur.schemaVersion(), cur.activeRevision(), draftJson,
                     cur.committedDraftRevision(), cur.committedRequestId(), cur.answerSkillCode(), cur.answerMode(),
-                    cur.answerPrompt(), cur.organizePreference(), action));
+                    cur.answerPrompt(), cur.organizePreference(), action, cur.quizPhrasingPreference()));
+            return true;
+        });
+        when(repository.updateQuizPhrasingPreference(anyLong(), any(), any())).thenAnswer(inv -> {
+            long expected = inv.getArgument(0);
+            String phrasing = inv.getArgument(1);
+            String draftJson = inv.getArgument(2);
+            McpSetupState cur = stateRef.get();
+            if (cur.revision() != expected) {
+                return false;
+            }
+            stateRef.set(new McpSetupState(cur.revision() + 1, cur.schemaVersion(), cur.activeRevision(), draftJson,
+                    cur.committedDraftRevision(), cur.committedRequestId(), cur.answerSkillCode(), cur.answerMode(),
+                    cur.answerPrompt(), cur.organizePreference(), cur.postQuizAction(), phrasing));
             return true;
         });
         service = new McpSetupService(repository, profiles, new StudyAnswerSkills(), new KnowledgeOrganizePreference());
@@ -114,6 +127,29 @@ class McpSetupPostQuizActionTests {
         assertThat(stateRef.get().postQuizAction()).isNull();
 
         assertThatThrownBy(() -> service.updatePostQuizAction("a".repeat(4001)))
+                .isInstanceOf(McpSetupException.class)
+                .hasMessageContaining("4000");
+    }
+
+    @Test
+    void quizPhrasingPreferenceSupportsMcpSetupFlowAndDirectUpdate() {
+        var drafted = service.saveStep(1L, "quizPhrasingPreference", "set", "  使用简洁的面试官追问口吻  ", null);
+        var field = drafted.fields().stream().filter(f -> "quizPhrasingPreference".equals(f.id())).findFirst().orElseThrow();
+        assertThat(field.proposedValue()).isEqualTo("使用简洁的面试官追问口吻");
+        assertThat(service.getQuizPhrasingPreferenceSettings().quizPhrasingPreference()).isEmpty();
+
+        service.finish(drafted.revision(), "req-phrasing-1");
+        assertThat(service.getQuizPhrasingPreferenceSettings().quizPhrasingPreference()).isEqualTo("使用简洁的面试官追问口吻");
+
+        var updated = service.updateQuizPhrasingPreference("  优先结合真实线上故障场景提问  ");
+        assertThat(updated.quizPhrasingPreference()).isEqualTo("优先结合真实线上故障场景提问");
+        verify(repository).updateQuizPhrasingPreference(eq(3L), eq("优先结合真实线上故障场景提问"), eq(null));
+
+        var cleared = service.updateQuizPhrasingPreference("   ");
+        assertThat(cleared.quizPhrasingPreference()).isEmpty();
+        assertThat(stateRef.get().quizPhrasingPreference()).isNull();
+
+        assertThatThrownBy(() -> service.updateQuizPhrasingPreference("a".repeat(4001)))
                 .isInstanceOf(McpSetupException.class)
                 .hasMessageContaining("4000");
     }

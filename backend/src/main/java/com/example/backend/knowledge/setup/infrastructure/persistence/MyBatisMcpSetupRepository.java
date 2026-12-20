@@ -31,14 +31,20 @@ public class MyBatisMcpSetupRepository implements McpSetupRepository {
 
     @Override
     public boolean complete(long expectedRevision, String requestId, String answerSkillCode,
-            String answerMode, String answerPrompt, String organizePreference, String postQuizAction) {
+            String answerMode, String answerPrompt, String organizePreference, String postQuizAction,
+            String quizPhrasingPreference) {
         return mapper.complete(expectedRevision, requestId, answerSkillCode, answerMode, answerPrompt,
-                organizePreference, postQuizAction) == 1;
+                organizePreference, postQuizAction, quizPhrasingPreference) == 1;
     }
 
     @Override
     public boolean updatePostQuizAction(long expectedRevision, String postQuizAction, String draftJson) {
         return mapper.updatePostQuizAction(expectedRevision, postQuizAction, draftJson) == 1;
+    }
+
+    @Override
+    public boolean updateQuizPhrasingPreference(long expectedRevision, String quizPhrasingPreference, String draftJson) {
+        return mapper.updateQuizPhrasingPreference(expectedRevision, quizPhrasingPreference, draftJson) == 1;
     }
 
     private static McpSetupState requireState(McpSetupState state) {

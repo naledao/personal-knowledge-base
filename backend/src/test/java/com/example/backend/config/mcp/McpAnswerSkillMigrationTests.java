@@ -43,6 +43,7 @@ class McpAnswerSkillMigrationTests {
                     assertThat(result.getString("answer_prompt")).isNull();
                     assertThat(result.getString("organize_preference")).isNull();
                     assertThat(result.getString("post_quiz_action")).isNull();
+                    assertThat(result.getString("quiz_phrasing_preference")).isNull();
                 }
             } finally {
                 admin.execute("DROP DATABASE " + schema);
