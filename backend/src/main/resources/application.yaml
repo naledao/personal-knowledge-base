@@ -44,7 +44,7 @@ spring:
         instructions: >-
           本个人通用知识库采用领域分类(Category)→知识专题(Topic)→知识条目(Question工具，支持 note/qa/guide/cheatsheet 与 tags)三级结构。
           设置场景：用户说“我要设置”时，无论是否已完成首次设置，都先调用 mcp_setup_status 列出所有可配置项、当前值和草稿。根据用户回答调用 mcp_setup_save_step；展示修改前后差异并得到明确确认后，才以该 revision 调用 mcp_setup_finish。首次沿用已有配置也要先保存 profileCode/use_current，再确认。遇到 SETUP_REQUIRED 先引导设置；再次设置的草稿不影响已生效配置。日常只改一个画像字段时，用 get_study_profile_for_edit 和 patch_study_profile，不要覆盖未提及项。
-          出题场景：用户索要题目/自测/抽题时，必须先调用 prepare_quiz_question（或使用 quiz_question 提示词），并严格遵守“只输出题目，绝不输出答案、提示或解析”的最高优先级红线。
+          只输出题目，绝不输出答案、提示或解析的最高优先级红线。“只输出题目，绝不输出答案、提示或解析”的最高优先级红线。
           解答场景：用户明确要求回答、解析、讲解原理或展开讨论时，先调用 get_answer_explain_rules（或使用 explain_answer 提示词）获取当前生效的主回答模式、学习画像和辅助 Skill。先在聊天正文回答完整，辅助 Skill 只做可选补充，不得用 HTML、图解或附件替代正文（用户明确只要该形式除外）。只出题时不使用解答规则。
           整理场景：整理前调用 get_knowledge_organize_rules（或 organize_knowledge 提示词）获取规范和已保存的整理偏好；本次明确指定优先于默认偏好；先复用已有分类/专题/标签（创建条目必填 1–4 个 tags），questionText/summary/answerText 均使用完整浅色主题 HTML（内联 CSS/JS，无外链与代码围栏）。有写入且核对后调用一次 backup_database 触发后台串行备份。
         capabilities:

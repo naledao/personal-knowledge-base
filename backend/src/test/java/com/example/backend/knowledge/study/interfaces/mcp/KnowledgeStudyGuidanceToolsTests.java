@@ -125,14 +125,39 @@ class KnowledgeStudyGuidanceToolsTests {
         }
     }
 
+    @Test
+    void appendsConfiguredPostQuizActionAndOmitsSectionWhenBlank() {
+        KnowledgeCategoryRepository categoryRepo = mock(KnowledgeCategoryRepository.class);
+        KnowledgeTopicRepository topicRepo = mock(KnowledgeTopicRepository.class);
+        KnowledgeSearchService searchService = mock(KnowledgeSearchService.class);
+
+        KnowledgeStudyGuidanceTools defaultTools = createTools(categoryRepo, topicRepo, searchService, null);
+        String withoutAction = defaultTools.prepareQuizQuestion("Redis", null, null, false);
+        assertThat(withoutAction).doesNotContain("出题后动作");
+
+        KnowledgeStudyGuidanceTools configuredTools = createTools(categoryRepo, topicRepo, searchService,
+                "出题完成后请调用通知工具发送题目摘要给用户");
+        String withAction = configuredTools.prepareQuizQuestion("Redis", null, null, false);
+        assertThat(withAction).contains("## 出题后动作（已配置）", "出题完成后请调用通知工具发送题目摘要给用户", "绝不输出任何答案");
+    }
+
     private KnowledgeStudyGuidanceTools createTools(
             KnowledgeCategoryRepository categoryRepo,
             KnowledgeTopicRepository topicRepo,
             KnowledgeSearchService searchService) {
+        return createTools(categoryRepo, topicRepo, searchService, null);
+    }
+
+    private KnowledgeStudyGuidanceTools createTools(
+            KnowledgeCategoryRepository categoryRepo,
+            KnowledgeTopicRepository topicRepo,
+            KnowledgeSearchService searchService,
+            String postQuizAction) {
         ConfigStudyProfileRepository profileRepo = new ConfigStudyProfileRepository(new StudyGuidanceProperties());
         var setup = org.mockito.Mockito.mock(com.example.backend.knowledge.setup.domain.McpSetupRepository.class);
         org.mockito.Mockito.when(setup.read()).thenReturn(
-                new com.example.backend.knowledge.setup.domain.McpSetupState(0, 1, 1L, null, null, null, "eli5", "standard", null, null));
+                new com.example.backend.knowledge.setup.domain.McpSetupState(
+                        0, 1, 1L, null, null, null, "eli5", "standard", null, null, postQuizAction));
         StudyGuidanceApplicationService appService = new StudyGuidanceApplicationService(
                 profileRepo, drawDomainService, templateLoader, categoryRepo, topicRepo, searchService,
                 testAnswerSkills(), setup);

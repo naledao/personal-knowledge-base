@@ -41,7 +41,7 @@ public class McpSetupService {
 
     public record Draft(long baseRevision, StudyProfileDetail defaultBaseline, StudyProfileDetail targetBaseline,
             StudyProfileDetail candidate, String answerSkillCode, String answerMode, String answerPrompt,
-            String organizePreference) { }
+            String organizePreference, String postQuizAction) { }
 
     public record Field(String id, String title, String description, boolean required,
             List<String> allowedValues, Object currentValue, Object proposedValue, String state) { }
@@ -54,6 +54,29 @@ public class McpSetupService {
             List<StudyAnswerMode.Option> availableAnswerModes) { }
 
     public record FinishResult(String status, boolean setupCompleted, long activeRevision) { }
+
+    /** 出题后动作配置视图，供前端配置页面读取与保存回显。 */
+    public record PostQuizActionSettings(String postQuizAction, long revision) { }
+
+    /** 读取当前生效的出题后动作配置，不读取未提交的 MCP 设置草稿。 */
+    public PostQuizActionSettings getPostQuizActionSettings() {
+        McpSetupState state = checked(repository.read());
+        return new PostQuizActionSettings(currentPostQuizAction(state), state.revision());
+    }
+
+    /** 直接更新生效的出题后动作配置（留空表示清除），通过行锁与版本号保证并发安全。 */
+    @Transactional
+    public PostQuizActionSettings updatePostQuizAction(String postQuizAction) {
+        McpSetupState state = checked(repository.lock());
+        String normalized = postQuizAction == null ? "" : text(postQuizAction, "postQuizAction");
+        validatePostQuizAction(normalized);
+        String toStore = normalized.isEmpty() ? null : normalized;
+        if (!repository.updatePostQuizAction(state.revision(), toStore)) {
+            throw conflict();
+        }
+        McpSetupState updated = checked(repository.read());
+        return new PostQuizActionSettings(currentPostQuizAction(updated), updated.revision());
+    }
 
     /** 只读返回目录及建议值；查询目录不会创建或确认草稿。 */
     public SetupView status() {
@@ -70,7 +93,8 @@ public class McpSetupService {
         Draft draft = readDraft(state);
         if (draft == null) {
             draft = new Draft(baseRevision(state), current, current, current, answerSkills.effectiveCode(state.answerSkillCode()),
-                    currentAnswerMode(state), currentAnswerPrompt(state), currentOrganizePreference(state));
+                    currentAnswerMode(state), currentAnswerPrompt(state), currentOrganizePreference(state),
+                    currentPostQuizAction(state));
         }
         if (field == null || operation == null) {
             throw invalid("必须指定字段和操作");
@@ -80,15 +104,25 @@ public class McpSetupService {
         String selectedMode = draft.answerMode() == null ? currentAnswerMode(state) : draft.answerMode();
         String selectedPrompt = draft.answerPrompt() == null ? currentAnswerPrompt(state) : draft.answerPrompt();
         String selectedOrganize = selectedOrganizePreference(state, draft);
+        String selectedPostQuizAction = selectedPostQuizAction(state, draft);
         for (Field setting : fields(current, draft.candidate(), activeSkill, selectedSkill, state, selectedMode,
-                selectedPrompt, selectedOrganize)) {
+                selectedPrompt, selectedOrganize, selectedPostQuizAction)) {
             if (setting.id().equals(field) && setting.required() && ("skip".equals(operation) || "clear".equals(operation))) {
                 throw invalid(field + " 为必填项");
             }
         }
         StudyProfileDetail candidate = draft.candidate();
         StudyProfileDetail baseline = draft.targetBaseline();
-        if ("organizePreference".equals(field)) {
+        if ("postQuizAction".equals(field)) {
+            selectedPostQuizAction = switch (operation) {
+                case "set" -> text(value, field);
+                case "use_current" -> currentPostQuizAction(state);
+                case "clear" -> "";
+                case "skip" -> selectedPostQuizAction;
+                default -> throw invalid("未知出题后动作操作：" + operation);
+            };
+            validatePostQuizAction(selectedPostQuizAction);
+        } else if ("organizePreference".equals(field)) {
             selectedOrganize = switch (operation) {
                 case "set" -> text(value, field);
                 case "use_current" -> currentOrganizePreference(state);
@@ -148,7 +182,7 @@ public class McpSetupService {
             validate(candidate, true);
         }
         Draft updated = new Draft(draft.baseRevision(), draft.defaultBaseline(), baseline, candidate, selectedSkill,
-                selectedMode, selectedPrompt, selectedOrganize);
+                selectedMode, selectedPrompt, selectedOrganize, selectedPostQuizAction);
         if (!repository.saveDraft(expectedRevision, writeDraft(updated))) {
             throw conflict();
         }
@@ -209,7 +243,11 @@ public class McpSetupService {
         }
         String selectedOrganize = selectedOrganizePreference(state, draft);
         validateOrganizePreference(selectedOrganize);
-        if (!repository.complete(expectedRevision, key, selectedSkill, selectedMode, selectedPrompt, selectedOrganize)) {
+        String selectedPostQuizAction = selectedPostQuizAction(state, draft);
+        validatePostQuizAction(selectedPostQuizAction);
+        String storedPostQuizAction = selectedPostQuizAction.isEmpty() ? null : selectedPostQuizAction;
+        if (!repository.complete(expectedRevision, key, selectedSkill, selectedMode, selectedPrompt,
+                selectedOrganize, storedPostQuizAction)) {
             throw conflict();
         }
         return new FinishResult("COMPLETED", true, expectedRevision + 1);
@@ -266,7 +304,7 @@ public class McpSetupService {
         String proposedPrompt = draft == null || draft.answerPrompt() == null ? currentAnswerPrompt(state) : draft.answerPrompt();
         return new SetupView(state.status(), state.completed(), state.schemaVersion(), state.revision(), state.activeRevision(),
                 draft != null, fields(current, proposed, activeSkill, proposedSkill, state, proposedMode, proposedPrompt,
-                        selectedOrganizePreference(state, draft)),
+                        selectedOrganizePreference(state, draft), selectedPostQuizAction(state, draft)),
                 missing(proposed, proposedMode, proposedPrompt), available.stream()
                         .map(profile -> new ProfileOption(profile.profileCode(), profile.name(), profile.isDefault(),
                                 profile.scopeSource(), profile.topics().size()))
@@ -275,7 +313,7 @@ public class McpSetupService {
 
     private List<Field> fields(StudyProfileDetail current, StudyProfileDetail proposed,
             String activeSkill, String proposedSkill, McpSetupState state, String proposedMode, String proposedPrompt,
-            String proposedOrganize) {
+            String proposedOrganize, String proposedPostQuizAction) {
         return List.of(
                 field("profileCode", "默认学习画像", "选择已有画像、沿用默认画像或指定新标识", true, List.of(), current.profileCode(), proposed.profileCode()),
                 field("name", "画像名称", "新建画像时需要提供显示名称", true, List.of(), current.name(), proposed.name()),
@@ -292,7 +330,9 @@ public class McpSetupService {
                         answerSkills.list().stream().map(StudyAnswerSkills.Summary::code).toList(), activeSkill, proposedSkill),
                 field("organizePreference", "知识库整理偏好", "可改整理范围、归档、条目类型、标签及正文偏好；清空自定义即恢复项目默认",
                         false, List.of(), organizePreference.resolve(currentOrganizePreference(state)),
-                        organizePreference.resolve(proposedOrganize)));
+                        organizePreference.resolve(proposedOrganize)),
+                field("postQuizAction", "出题后动作", "告诉 AI 出题完成后要执行的后续动作；留空则无额外动作",
+                        false, List.of(), currentPostQuizAction(state), proposedPostQuizAction));
     }
 
     private static Field field(String id, String title, String description, boolean required,
@@ -313,6 +353,23 @@ public class McpSetupService {
     private static void validateOrganizePreference(String preference) {
         if (preference.length() > 4000) {
             throw invalid("知识库整理偏好不能超过 4000 字符");
+        }
+    }
+
+    /** 读取当前生效的出题后动作文本，未配置时返回空字符串。 */
+    private static String currentPostQuizAction(McpSetupState state) {
+        return state.postQuizAction() == null ? "" : state.postQuizAction();
+    }
+
+    /** 读取草稿中的出题后动作，兼容旧草稿缺少该字段的场景。 */
+    private static String selectedPostQuizAction(McpSetupState state, Draft draft) {
+        return draft == null || draft.postQuizAction() == null ? currentPostQuizAction(state) : draft.postQuizAction();
+    }
+
+    /** 校验出题后动作长度，防止过长文本污染出题提示词。 */
+    private static void validatePostQuizAction(String postQuizAction) {
+        if (postQuizAction.length() > 4000) {
+            throw invalid("出题后动作不能超过 4000 字符");
         }
     }
 

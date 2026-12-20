@@ -25,10 +25,15 @@ import {
   type StudyProfileDetail,
   type StudyScopeWeightSummary,
 } from '../api/studyProfiles'
+import {
+  extractMcpSetupError,
+  getPostQuizActionSettings,
+  updatePostQuizActionSettings,
+} from '../api/mcpSetup'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
 
-type HelpKey = 'overview' | 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule' | 'weights'
+type HelpKey = 'overview' | 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule' | 'weights' | 'postQuizAction'
 
 const HELP_CONTENT: Record<HelpKey, { title: string; items: string[] }> = {
   overview: {
@@ -82,6 +87,14 @@ const HELP_CONTENT: Record<HelpKey, { title: string; items: string[] }> = {
     items: [
       '在默认「直觉类比 → 核心机制 → 结构化图解 → 工程落地」四步讲解法基础上追加的个性化要求。',
       '例如强调生产故障排查、源码关键路径或对比表格。',
+    ],
+  },
+  postQuizAction: {
+    title: '出题后动作（全局 MCP 设置）',
+    items: [
+      '用于告诉 AI 在通过 prepare_quiz_question 或 quiz_question 完成出题后要执行的后续动作。',
+      '该配置属于全局 MCP 设置，所有学习画像共用一份，与对话中的「我要设置」实时同步。',
+      '留空表示无额外动作（保持默认只出题行为）；最多支持 4000 字符，且仍须遵守绝不输出答案的红线。',
     ],
   },
 }
@@ -342,8 +355,58 @@ watch(
   },
 )
 
+const postQuizActionLoading = ref(false)
+const postQuizActionSaving = ref(false)
+const postQuizActionSaved = ref('')
+const postQuizActionDraft = ref('')
+const postQuizActionError = ref('')
+const postQuizActionSuccess = ref('')
+
+async function loadPostQuizAction() {
+  postQuizActionLoading.value = true
+  postQuizActionError.value = ''
+  try {
+    const res = await getPostQuizActionSettings()
+    postQuizActionSaved.value = res.postQuizAction ?? ''
+    postQuizActionDraft.value = res.postQuizAction ?? ''
+  } catch (err) {
+    postQuizActionError.value = extractMcpSetupError(err, '加载出题后动作设置失败。')
+  } finally {
+    postQuizActionLoading.value = false
+  }
+}
+
+async function handleSavePostQuizAction() {
+  postQuizActionError.value = ''
+  postQuizActionSuccess.value = ''
+  if (postQuizActionDraft.value.trim().length > 4000) {
+    postQuizActionError.value = '出题后动作不能超过 4000 字符。'
+    return
+  }
+  postQuizActionSaving.value = true
+  try {
+    const res = await updatePostQuizActionSettings(postQuizActionDraft.value)
+    postQuizActionSaved.value = res.postQuizAction ?? ''
+    postQuizActionDraft.value = res.postQuizAction ?? ''
+    postQuizActionSuccess.value = res.postQuizAction ? '已保存出题后动作设置。' : '已清空出题后动作设置。'
+  } catch (err) {
+    postQuizActionError.value = extractMcpSetupError(err, '保存出题后动作设置失败。')
+  } finally {
+    postQuizActionSaving.value = false
+  }
+}
+
+async function handleClearPostQuizAction() {
+  postQuizActionDraft.value = ''
+  await handleSavePostQuizAction()
+}
+
+async function refreshAll() {
+  await Promise.all([loadProfiles(), loadPostQuizAction()])
+}
+
 onMounted(() => {
-  void loadProfiles()
+  void refreshAll()
 })
 </script>
 
@@ -361,7 +424,7 @@ onMounted(() => {
           </div>
         </div>
         <div class="head-actions">
-          <button type="button" class="ghost-btn" :disabled="loading" @click="loadProfiles()">
+          <button type="button" class="ghost-btn" :disabled="loading" @click="refreshAll()">
             <RefreshCw :size="15" :class="{ 'is-spin': loading }" />
             <span>刷新</span>
           </button>
@@ -624,6 +687,59 @@ onMounted(() => {
       </div>
     </div>
 
+    <div class="study-card post-quiz-card">
+      <header class="post-quiz-head">
+        <div class="label-with-help">
+          <h2 id="post-quiz-action-title">出题后动作</h2>
+          <span class="global-pill">全局 MCP 设置</span>
+          <HelpButton size="sm" label="查看出题后动作说明" @click="openHelp('postQuizAction')" />
+        </div>
+        <span class="char-counter">{{ postQuizActionDraft.length }} / 4000</span>
+      </header>
+
+      <div v-if="postQuizActionSuccess" class="banner is-success" role="status">
+        <CheckCircle2 :size="17" />
+        <span>{{ postQuizActionSuccess }}</span>
+      </div>
+      <div v-if="postQuizActionError" class="banner is-error" role="alert">
+        <AlertCircle :size="17" />
+        <span>{{ postQuizActionError }}</span>
+      </div>
+
+      <form class="post-quiz-form" @submit.prevent="handleSavePostQuizAction">
+        <div class="field">
+          <textarea
+            id="post-quiz-action-textarea"
+            v-model="postQuizActionDraft"
+            rows="3"
+            maxlength="4000"
+            :disabled="postQuizActionLoading || postQuizActionSaving"
+            placeholder="留空表示无额外动作"
+          />
+        </div>
+        <div class="post-quiz-footer">
+          <button
+            type="button"
+            class="ghost-btn"
+            :disabled="postQuizActionLoading || postQuizActionSaving || (!postQuizActionDraft && !postQuizActionSaved)"
+            @click="handleClearPostQuizAction"
+          >
+            <Trash2 :size="14" />
+            <span>清空</span>
+          </button>
+          <button
+            type="submit"
+            class="primary-btn"
+            :disabled="postQuizActionLoading || postQuizActionSaving"
+          >
+            <LoaderCircle v-if="postQuizActionSaving" :size="15" class="is-spin" />
+            <Save v-else :size="15" />
+            <span>保存设置</span>
+          </button>
+        </div>
+      </form>
+    </div>
+
     <HelpModal v-model:open="helpOpen" :title="activeHelp?.title ?? ''">
       <ul v-if="activeHelp" class="help-modal-list">
         <li v-for="(line, idx) in activeHelp.items" :key="idx">{{ line }}</li>
@@ -676,6 +792,13 @@ onMounted(() => {
 .field textarea { resize: vertical; line-height: 1.55; }
 .editor-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
 .checkbox-row { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; cursor: pointer; }
+.post-quiz-card { margin-top: 18px; display: flex; flex-direction: column; gap: 12px; }
+.post-quiz-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.post-quiz-head h2 { margin: 0; font-size: 16px; color: #0f172a; }
+.global-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-weight: 600; }
+.char-counter { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
+.post-quiz-form { display: flex; flex-direction: column; gap: 12px; }
+.post-quiz-footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .help-modal-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.6; color: #334155; }
 .is-spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -33,7 +33,7 @@ public class McpApiKeyAuthenticationFilter extends OncePerRequestFilter {
         String path = request.getServletPath();
         return !"/mcp".equals(path) && !path.startsWith("/mcp/")
                 && !"/api/categories".equals(path) && !path.startsWith("/api/categories/") && !"/api/topics".equals(path) && !path.startsWith("/api/topics/") && !"/api/questions".equals(path) && !path.startsWith("/api/questions/")
-                && !"/api/tags".equals(path) && !path.startsWith("/api/tags/") && !path.startsWith("/api/knowledge/") && !"/api/search".equals(path) && !path.startsWith("/api/search/") && !path.startsWith("/api/app-updates/") && !path.startsWith("/api/jianguoyun/") && !"/api/study-profiles".equals(path) && !path.startsWith("/api/study-profiles/");
+                && !"/api/tags".equals(path) && !path.startsWith("/api/tags/") && !path.startsWith("/api/knowledge/") && !"/api/search".equals(path) && !path.startsWith("/api/search/") && !path.startsWith("/api/app-updates/") && !path.startsWith("/api/jianguoyun/") && !"/api/study-profiles".equals(path) && !path.startsWith("/api/study-profiles/") && !"/api/mcp-setup".equals(path) && !path.startsWith("/api/mcp-setup/");
     }
 
     /** MCP Streamable HTTP 使用异步分发；每次分发都需重新验证 API Key。 */

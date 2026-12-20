@@ -398,9 +398,24 @@ public class StudyGuidanceApplicationService {
         }
 
         sb.append("\n").append(templateLoader.quizRulesTemplate()).append("\n");
+        String postQuizAction = readPostQuizAction();
+        if (!postQuizAction.isEmpty()) {
+            sb.append("\n## 出题后动作（已配置）\n\n");
+            sb.append("出题完成后请按以下动作执行（仍须严格遵守绝不输出答案、解析或提示的红线）：\n\n");
+            sb.append(postQuizAction).append("\n");
+        }
         sb.append("---\n");
         sb.append("**执行确认**：本次仅围绕「").append(preparation.selectedTopic())
                 .append("」出一道具体、可作答的题；严格按固定格式输出题目，**绝不输出任何答案、解析或提示**。");
+        if (!postQuizAction.isEmpty()) {
+            sb.append("完成出题输出后，请按上方「出题后动作」执行。");
+        }
         return sb.toString();
+    }
+
+    /** 读取当前生效的出题后动作指令；留空或未配置时返回空字符串，不读取未提交草稿。 */
+    private String readPostQuizAction() {
+        String action = setupRepository.read().postQuizAction();
+        return action == null ? "" : action.trim();
     }
 }

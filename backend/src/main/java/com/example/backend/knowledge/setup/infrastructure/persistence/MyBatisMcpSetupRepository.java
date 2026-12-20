@@ -31,13 +31,19 @@ public class MyBatisMcpSetupRepository implements McpSetupRepository {
 
     @Override
     public boolean complete(long expectedRevision, String requestId, String answerSkillCode,
-            String answerMode, String answerPrompt, String organizePreference) {
-        return mapper.complete(expectedRevision, requestId, answerSkillCode, answerMode, answerPrompt, organizePreference) == 1;
+            String answerMode, String answerPrompt, String organizePreference, String postQuizAction) {
+        return mapper.complete(expectedRevision, requestId, answerSkillCode, answerMode, answerPrompt,
+                organizePreference, postQuizAction) == 1;
+    }
+
+    @Override
+    public boolean updatePostQuizAction(long expectedRevision, String postQuizAction) {
+        return mapper.updatePostQuizAction(expectedRevision, postQuizAction) == 1;
     }
 
     private static McpSetupState requireState(McpSetupState state) {
         if (state == null) {
-            throw new McpSetupException("SETUP_UNAVAILABLE", "设置状态行不存在，请检查数据库迁移");
+            throw new McpSetupException("SETUP_UNAVAILABLE", "缺少设置状态记录，请先执行数据库迁移");
         }
         return state;
     }

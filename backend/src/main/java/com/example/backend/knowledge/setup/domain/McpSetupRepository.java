@@ -9,5 +9,8 @@ public interface McpSetupRepository {
     boolean saveDraft(long expectedRevision, String draftJson);
 
     boolean complete(long expectedRevision, String requestId, String answerSkillCode,
-            String answerMode, String answerPrompt, String organizePreference);
+            String answerMode, String answerPrompt, String organizePreference, String postQuizAction);
+
+    /** 直接更新生效的出题后动作设置（供前端配置页保存使用），按版本乐观锁递增 revision。 */
+    boolean updatePostQuizAction(long expectedRevision, String postQuizAction);
 }
