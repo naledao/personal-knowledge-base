@@ -199,7 +199,7 @@ public class KnowledgeSearchService {
         }
         String breadcrumb = candidate.breadcrumb() == null || candidate.breadcrumb().isBlank()
                 ? defaultBreadcrumb(candidate.kind()) : candidate.breadcrumb();
-        String excerptText = excerpt(candidate, terms, bodyText);
+        String excerptText = excerpt(candidate, terms, bodyText, details);
         if (excerptText.isEmpty() && summary != null) {
             excerptText = summary;
         }
@@ -219,16 +219,17 @@ public class KnowledgeSearchService {
 
     /** 从候选正文窗口中提取纯文本摘要，定位首个命中词并补齐前后省略号。 */
     static String excerpt(KnowledgeSearchCandidate candidate, List<String> terms) {
-        return excerpt(candidate, terms, EntryPlainTextExtractor.extract(candidate.body()));
+        String text = EntryPlainTextExtractor.extract(candidate.body());
+        if (text == null || text.isEmpty()) return "";
+        return excerpt(candidate, terms, text, text.toLowerCase(Locale.ROOT));
     }
 
-    /** 复用相关性评分阶段已提取的正文纯文本，避免重复解析。 */
-    private static String excerpt(KnowledgeSearchCandidate candidate, List<String> terms, String text) {
+    /** 复用评分阶段的纯文本及其小写形式；调用方保证 lower 为对应正文的非空引用。 */
+    private static String excerpt(KnowledgeSearchCandidate candidate, List<String> terms, String text, String lower) {
+        if (text == null || text.isEmpty()) return "";
         String raw = candidate.body() == null ? "" : candidate.body();
         boolean cutBefore = candidate.bodyOffset() > 1;
         boolean cutAfter = candidate.bodyOffset() - 1 + raw.length() < candidate.bodyLength();
-        if (text.isEmpty()) return "";
-        String lower = text.toLowerCase(Locale.ROOT);
         int first = terms.stream().mapToInt(lower::indexOf).filter(index -> index >= 0).min().orElse(0);
         int start = Math.max(0, Math.min(first - 35, text.length() - EXCERPT_LENGTH));
         int end = Math.min(text.length(), start + EXCERPT_LENGTH);

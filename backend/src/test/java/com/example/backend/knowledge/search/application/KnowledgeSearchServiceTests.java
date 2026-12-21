@@ -178,4 +178,37 @@ class KnowledgeSearchServiceTests {
         assertThat(top.excerpt()).isEqualTo("Redis 支持 RDB 与 AOF 持久化。");
         assertThat(top.excerpt()).doesNotContain("style", "font-size", "script", "function");
     }
+
+    @Test
+    void fallsBackToSummaryWhenBodyHasNoPlainText() {
+        String html = "<style>body{color:red}</style><script>alert(1);</script>";
+        when(repository.search(eq(KnowledgeSearchKind.QUESTION), anyList(), anyString(), anyInt()))
+                .thenReturn(List.of(
+                        new KnowledgeSearchCandidate(KnowledgeSearchKind.QUESTION, 1, "Redis", null,
+                                1, 0, null, null, "空正文摘要", false, false),
+                        new KnowledgeSearchCandidate(KnowledgeSearchKind.QUESTION, 2, "Redis", html,
+                                1, html.length(), null, null, "HTML 正文摘要", false, false)));
+
+        KnowledgeSearchResult result = service.search("redis", "all", 1, 10);
+
+        assertThat(result.items()).extracting(KnowledgeSearchResult.Hit::excerpt)
+                .containsExactlyInAnyOrder("空正文摘要", "HTML 正文摘要");
+    }
+
+    @Test
+    void locatesKeywordInWindowedHtmlBodyAndPreservesEllipses() {
+        String prefix = "甲".repeat(80);
+        String suffix = "乙".repeat(180);
+        String html = "<p>" + prefix + "Redis" + suffix + "</p>";
+        KnowledgeSearchCandidate window = new KnowledgeSearchCandidate(
+                KnowledgeSearchKind.QUESTION, 1, "条目", html, 10, html.length() + 100, null);
+        when(repository.search(eq(KnowledgeSearchKind.QUESTION), anyList(), anyString(), anyInt()))
+                .thenReturn(List.of(window));
+
+        KnowledgeSearchResult result = service.search("redis", "all", 1, 10);
+
+        String expected = "…" + "甲".repeat(35) + "Redis" + "乙".repeat(120) + "…";
+        assertThat(result.items()).extracting(KnowledgeSearchResult.Hit::excerpt).containsExactly(expected);
+        assertThat(KnowledgeSearchService.excerpt(window, List.of("redis"))).isEqualTo(expected);
+    }
 }
