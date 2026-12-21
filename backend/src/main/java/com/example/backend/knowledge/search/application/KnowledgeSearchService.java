@@ -199,7 +199,7 @@ public class KnowledgeSearchService {
         }
         String breadcrumb = candidate.breadcrumb() == null || candidate.breadcrumb().isBlank()
                 ? defaultBreadcrumb(candidate.kind()) : candidate.breadcrumb();
-        String excerptText = excerpt(candidate, terms);
+        String excerptText = excerpt(candidate, terms, bodyText);
         if (excerptText.isEmpty() && summary != null) {
             excerptText = summary;
         }
@@ -219,10 +219,14 @@ public class KnowledgeSearchService {
 
     /** 从候选正文窗口中提取纯文本摘要，定位首个命中词并补齐前后省略号。 */
     static String excerpt(KnowledgeSearchCandidate candidate, List<String> terms) {
+        return excerpt(candidate, terms, EntryPlainTextExtractor.extract(candidate.body()));
+    }
+
+    /** 复用相关性评分阶段已提取的正文纯文本，避免重复解析。 */
+    private static String excerpt(KnowledgeSearchCandidate candidate, List<String> terms, String text) {
         String raw = candidate.body() == null ? "" : candidate.body();
         boolean cutBefore = candidate.bodyOffset() > 1;
         boolean cutAfter = candidate.bodyOffset() - 1 + raw.length() < candidate.bodyLength();
-        String text = EntryPlainTextExtractor.extract(raw);
         if (text.isEmpty()) return "";
         String lower = text.toLowerCase(Locale.ROOT);
         int first = terms.stream().mapToInt(lower::indexOf).filter(index -> index >= 0).min().orElse(0);
