@@ -223,6 +223,30 @@ async function handleTogglePin() {
   }
 }
 
+/** 后台补齐专题、分类与上下篇，关联请求失败不影响正文阅读。 */
+async function loadContext(current: KnowledgeQuestion, version: number) {
+  const results = await Promise.allSettled([
+    getQuestionNeighbors(current.id).then(async (value) => {
+      if (version !== requestVersion) return
+      neighbors.value = value
+      // 上下篇导航渲染后，按最新文档高度刷新阅读进度。
+      await nextTick()
+      if (version === requestVersion) scheduleReadingMetrics()
+    }),
+    getTopic(current.topicId).then(async (value) => {
+      // 快速切换条目时，忽略旧请求并避免继续加载旧分类。
+      if (version !== requestVersion) return
+      topic.value = value
+      const parent = await getCategory(value.categoryId)
+      if (version === requestVersion) category.value = parent
+    }),
+  ])
+  if (version !== requestVersion) return
+  for (const result of results) {
+    if (result.status === 'rejected') console.error('条目关联信息加载失败', result.reason)
+  }
+}
+
 async function loadQuestion() {
   const version = ++requestVersion
   question.value = null
@@ -247,17 +271,9 @@ async function loadQuestion() {
   try {
     const current = await getQuestion(questionId)
     if (version !== requestVersion) return
-    const [currentTopic, adjacent] = await Promise.all([
-      getTopic(current.topicId),
-      getQuestionNeighbors(questionId),
-    ])
-    if (version !== requestVersion) return
-    const currentCategory = await getCategory(currentTopic.categoryId)
-    if (version !== requestVersion) return
+    // 正文优先显示，关联信息在后台补齐，不阻塞阅读。
     question.value = current
-    topic.value = currentTopic
-    category.value = currentCategory
-    neighbors.value = adjacent
+    void loadContext(current, version)
   } catch (error) {
     if (version !== requestVersion) return
     if (axios.isAxiosError(error) && error.response?.status === 404) notFound.value = true
@@ -269,6 +285,7 @@ async function loadQuestion() {
     if (version === requestVersion) {
       loading.value = false
       await nextTick()
+      if (version !== requestVersion) return
       extractMarkdownHeadings()
       syncReadingMetrics()
     }
@@ -317,6 +334,8 @@ onDeactivated(() => {
   if (scrollRafId) { window.cancelAnimationFrame(scrollRafId); scrollRafId = 0 }
 })
 onUnmounted(() => {
+  // 组件卸载后作废在途请求，避免过期回写和后续关联请求。
+  ++requestVersion
   window.removeEventListener('scroll', scheduleReadingMetrics)
   window.removeEventListener('keydown', onTocKeydown)
   window.removeEventListener('resize', scheduleReadingMetrics)
