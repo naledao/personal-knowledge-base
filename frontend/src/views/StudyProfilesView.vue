@@ -129,6 +129,7 @@ const weightSummary = ref<StudyScopeWeightSummary | null>(null)
 const weightsLoading = ref(false)
 const weightsResetting = ref(false)
 const weightsError = ref('')
+const weightsSuccess = ref('')
 const weightKeyword = ref('')
 const weightSortOrder = ref<'asc' | 'desc'>('asc')
 let weightRequestSeq = 0
@@ -174,6 +175,7 @@ const maxWeightProbability = computed(() => {
 })
 
 async function loadScopeWeights(profileCode = selectedCode.value, scopeSource = form.scopeSource) {
+  weightsSuccess.value = ''
   if (!profileCode || isCreating.value) {
     weightSummary.value = null
     weightsError.value = ''
@@ -202,11 +204,12 @@ async function handleResetWeights() {
   if (!selectedCode.value || isCreating.value || weightsResetting.value) return
   if (!window.confirm('确定将当前范围来源下的全部出题权重重置为初始值 1 吗？')) return
   clearNotice()
+  weightsSuccess.value = ''
   weightsResetting.value = true
   weightsError.value = ''
   try {
     weightSummary.value = await resetStudyScopeWeights(selectedCode.value, form.scopeSource)
-    successMessage.value = '已重置当前出题范围权重。'
+    weightsSuccess.value = '已重置当前出题范围权重。'
   } catch (err) {
     weightsError.value = extractStudyProfileError(err, '重置出题权重失败。')
   } finally {
@@ -472,16 +475,24 @@ onMounted(() => {
       <button type="button" :class="{ 'is-active': activeTab === 'global' }" :aria-pressed="activeTab === 'global'" @click="activeTab = 'global'">全局设置</button>
     </nav>
     <div v-show="activeTab === 'profiles'" class="study-card">
-      <div v-if="loading && profiles.length === 0" class="loading-box"><LoaderCircle :size="20" class="is-spin" />正在加载学习画像…</div>
+      <div v-if="loading && profiles.length === 0 && !isCreating" class="loading-box"><LoaderCircle :size="20" class="is-spin" />正在加载学习画像…</div>
+      <div v-else-if="profiles.length === 0 && !isCreating" class="profile-empty">
+        <div v-if="errorMessage" class="banner is-error" role="alert"><AlertCircle :size="17" />{{ errorMessage }}</div>
+        <div v-else class="weight-empty">暂无学习画像</div>
+        <div class="head-actions">
+          <button type="button" class="ghost-btn" @click="loadProfiles()"><RefreshCw :size="15" />重试</button>
+          <button type="button" class="primary-btn" @click="startCreate"><Plus :size="15" />新建画像</button>
+        </div>
+      </div>
       <template v-else>
         <ProfileSwitch :profiles="profiles" :selected-code="selectedCode" :is-creating="isCreating" :acting-code="actingCode" @select="selectProfile" @set-default="handleSetDefault" @remove="handleDelete" />
         <div class="study-layout">
           <div class="config-column">
-            <ProfileConfig :form="form" :is-creating="isCreating" :saving="saving" :parsed-topics="parsedTopics" :scope-options="SCOPE_OPTIONS" @save="handleSave" @help="openHelp" />
+            <ProfileConfig v-model:profile-code="form.profileCode" v-model:name="form.name" v-model:is-default="form.isDefault" v-model:scope-source="form.scopeSource" v-model:topics-text="form.topicsText" v-model:tech-stack-rule="form.techStackRule" v-model:explain-style-rule="form.explainStyleRule" :is-creating="isCreating" :saving="saving" :parsed-topics="parsedTopics" :scope-options="SCOPE_OPTIONS" @save="handleSave" @help="openHelp" />
             <div v-if="successMessage" class="banner is-success" role="status"><CheckCircle2 :size="17" />{{ successMessage }}</div>
             <div v-if="errorMessage" class="banner is-error" role="alert"><AlertCircle :size="17" />{{ errorMessage }}</div>
           </div>
-          <ProfileWeights v-if="!isCreating && selectedCode" v-model:keyword="weightKeyword" v-model:sort-order="weightSortOrder" :weight-summary="weightSummary" :weights-loading="weightsLoading" :weights-resetting="weightsResetting" :weights-error="weightsError" :filtered-weight-items="filteredWeightItems" :max-weight-probability="maxWeightProbability" @refresh="loadScopeWeights()" @reset="handleResetWeights" @help="openHelp" />
+          <ProfileWeights v-if="!isCreating && selectedCode" v-model:keyword="weightKeyword" v-model:sort-order="weightSortOrder" :weight-summary="weightSummary" :weights-loading="weightsLoading" :weights-resetting="weightsResetting" :weights-error="weightsError" :weights-success="weightsSuccess" :filtered-weight-items="filteredWeightItems" :max-weight-probability="maxWeightProbability" @refresh="loadScopeWeights()" @reset="handleResetWeights" @help="openHelp" />
           <section v-else class="weight-card"><h2 class="panel-title">出题权重分布</h2><div class="weight-empty">暂无权重数据</div></section>
         </div>
       </template>

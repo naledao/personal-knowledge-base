@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Star, Trash2 } from '@lucide/vue'
 import type { StudyProfileDetail } from '../../api/studyProfiles'
-defineProps<{ profiles: StudyProfileDetail[]; selectedCode: string; isCreating: boolean; actingCode: string | null }>()
+const props = defineProps<{ profiles: StudyProfileDetail[]; selectedCode: string; isCreating: boolean; actingCode: string | null }>()
+const selectedProfile = computed(() => props.profiles.find(item => item.profileCode === props.selectedCode))
 const emit = defineEmits<{ select: [profile: StudyProfileDetail]; setDefault: [code: string]; remove: [profile: StudyProfileDetail] }>()
 </script>
 <template>
@@ -13,11 +15,9 @@ const emit = defineEmits<{ select: [profile: StudyProfileDetail]; setDefault: [c
       </button>
       <span v-if="isCreating" class="profile-item is-active">新建画像</span>
     </div>
-    <div v-if="!isCreating" class="profile-item-actions">
-      <template v-for="item in profiles.filter(p => p.profileCode === selectedCode)" :key="item.profileCode">
-        <button v-if="!item.isDefault" type="button" class="mini-btn" :disabled="actingCode !== null" @click="emit('setDefault', item.profileCode)"><Star :size="14" />设为默认</button>
-        <button type="button" class="mini-btn is-danger" :disabled="profiles.length <= 1 || actingCode !== null" @click="emit('remove', item)"><Trash2 :size="14" />删除</button>
-      </template>
+    <div v-if="!isCreating && selectedProfile" class="profile-item-actions">
+      <button v-if="!selectedProfile.isDefault" type="button" class="mini-btn" :disabled="actingCode !== null" @click="emit('setDefault', selectedProfile.profileCode)"><Star :size="14" />设为默认</button>
+      <button type="button" class="mini-btn is-danger" :disabled="profiles.length <= 1 || actingCode !== null" @click="emit('remove', selectedProfile)"><Trash2 :size="14" />删除</button>
     </div>
   </div>
 </template>

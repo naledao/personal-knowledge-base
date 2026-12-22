@@ -16,7 +16,7 @@ const emit = defineEmits<{ save: []; clear: []; help: [] }>()
     <div v-if="error" class="banner is-error" role="alert"><AlertCircle :size="17" />{{ error }}</div>
     <div class="post-quiz-footer">
       <button type="button" class="ghost-btn" :disabled="loading || saving || (!draft && !saved)" @click="emit('clear')"><Trash2 :size="14" />清空</button>
-      <button type="submit" :class="primary ? 'primary-btn' : 'ghost-btn'" :disabled="loading || saving"><LoaderCircle v-if="saving" :size="15" class="is-spin" /><Save v-else :size="15" />保存设置</button>
+      <button type="submit" :class="primary ? 'primary-btn' : 'secondary-btn'" :disabled="loading || saving"><LoaderCircle v-if="saving" :size="15" class="is-spin" /><Save v-else :size="15" />保存设置</button>
     </div>
   </form>
 </template>

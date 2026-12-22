@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { AlertCircle, ArrowUpDown, LoaderCircle, RefreshCw, RotateCcw } from '@lucide/vue'
+import { AlertCircle, CheckCircle2, ArrowUpDown, LoaderCircle, RefreshCw, RotateCcw } from '@lucide/vue'
 import type { StudyScopeWeightItem, StudyScopeWeightSummary } from '../../api/studyProfiles'
 import HelpButton from '../HelpButton.vue'
-defineProps<{ weightSummary: StudyScopeWeightSummary | null; weightsLoading: boolean; weightsResetting: boolean; weightsError: string; filteredWeightItems: StudyScopeWeightItem[]; maxWeightProbability: number }>()
+defineProps<{ weightSummary: StudyScopeWeightSummary | null; weightsLoading: boolean; weightsResetting: boolean; weightsError: string; weightsSuccess: string; filteredWeightItems: StudyScopeWeightItem[]; maxWeightProbability: number }>()
 const weightKeyword = defineModel<string>('keyword', { required: true })
 const weightSortOrder = defineModel<'asc' | 'desc'>('sortOrder', { required: true })
 const emit = defineEmits<{ refresh: []; reset: []; help: [key: 'weights'] }>()
@@ -35,6 +35,7 @@ function formatDrawnTime(value: string | null) { return value ? value.replace('T
             </div>
           </div>
 
+          <div v-if="weightsSuccess" class="banner is-success" role="status"><CheckCircle2 :size="15" />{{ weightsSuccess }}</div>
           <div v-if="weightsError" class="banner is-error" role="alert">
             <AlertCircle :size="15" />
             <span>{{ weightsError }}</span>

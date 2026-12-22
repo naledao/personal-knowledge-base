@@ -2,7 +2,13 @@
 import { LoaderCircle, Save } from '@lucide/vue'
 import type { QuizScopeSource } from '../../api/studyProfiles'
 import HelpButton from '../HelpButton.vue'
-const form = defineModel<{ profileCode: string; name: string; isDefault: boolean; scopeSource: QuizScopeSource; topicsText: string; techStackRule: string; explainStyleRule: string }>('form', { required: true })
+const profileCode = defineModel<string>('profileCode', { required: true })
+const name = defineModel<string>('name', { required: true })
+const isDefault = defineModel<boolean>('isDefault', { required: true })
+const scopeSource = defineModel<QuizScopeSource>('scopeSource', { required: true })
+const topicsText = defineModel<string>('topicsText', { required: true })
+const techStackRule = defineModel<string>('techStackRule', { required: true })
+const explainStyleRule = defineModel<string>('explainStyleRule', { required: true })
 defineProps<{ isCreating: boolean; saving: boolean; parsedTopics: string[]; scopeOptions: { value: QuizScopeSource; label: string }[] }>()
 const emit = defineEmits<{ save: []; help: [key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule'] }>()
 const openHelp = (key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule') => emit('help', key)
@@ -18,7 +24,7 @@ const openHelp = (key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule
               </div>
               <input
                 id="profile-code-input"
-                v-model="form.profileCode"
+                v-model="profileCode"
                 type="text"
                 :disabled="!isCreating"
                 placeholder="例如 ai-agent"
@@ -31,7 +37,7 @@ const openHelp = (key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule
               <label for="profile-name-input">画像名称</label>
               <input
                 id="profile-name-input"
-                v-model="form.name"
+                v-model="name"
                 type="text"
                 placeholder="例如 AI Agent 专项"
                 autocomplete="off"
@@ -45,21 +51,21 @@ const openHelp = (key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule
               <label for="scope-source-select">出题范围来源</label>
               <HelpButton size="sm" label="查看出题范围来源说明" @click="openHelp('scopeSource')" />
             </div>
-            <select id="scope-source-select" v-model="form.scopeSource">
+            <select id="scope-source-select" v-model="scopeSource">
               <option v-for="opt in scopeOptions" :key="opt.value" :value="opt.value">
                 {{ opt.label }}
               </option>
             </select>
           </div>
 
-          <div v-show="form.scopeSource === 'profile'" class="field">
+          <div v-show="scopeSource === 'profile'" class="field">
             <div class="label-with-help">
               <label for="topics-textarea">自定义出题大纲（{{ parsedTopics.length }} 项）</label>
               <HelpButton size="sm" label="查看自定义出题大纲说明" @click="openHelp('topics')" />
             </div>
             <textarea
               id="topics-textarea"
-              v-model="form.topicsText"
+              v-model="topicsText"
               rows="5"
               placeholder="每行一个方向，例如：Redis"
             />
@@ -72,7 +78,7 @@ const openHelp = (key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule
             </div>
             <textarea
               id="tech-stack-input"
-              v-model="form.techStackRule"
+              v-model="techStackRule"
               rows="2"
               placeholder="例如：后端默认 Java 生态，前端默认 Vue 生态"
             />
@@ -85,7 +91,7 @@ const openHelp = (key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule
             </div>
             <textarea
               id="explain-style-input"
-              v-model="form.explainStyleRule"
+              v-model="explainStyleRule"
               rows="2"
               placeholder="可选"
             />
@@ -93,7 +99,7 @@ const openHelp = (key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule
 
           <div class="editor-footer">
             <label class="checkbox-row">
-              <input v-model="form.isDefault" type="checkbox" />
+              <input v-model="isDefault" type="checkbox" />
               <span>设为默认激活画像</span>
             </label>
             <button type="submit" class="primary-btn" :disabled="saving">
