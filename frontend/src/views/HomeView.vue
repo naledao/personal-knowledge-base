@@ -193,12 +193,12 @@ onUnmounted(() => {
       <form class="home-search" role="search" @submit.prevent="search">
         <Search class="home-search-icon" :size="20" aria-hidden="true" />
         <SearchModeSelect v-model="searchModeModel" :options="SEARCH_MODE_OPTIONS" variant="home" />
-        <input v-model="keyword" type="search" :inputmode="rememberedSearchMode === 'exact' ? 'numeric' : 'search'" aria-label="搜索知识库" :placeholder="searchPlaceholder" autocomplete="off" />
-        <button type="submit"><span><span class="home-search-verb">开始</span>搜索</span><ArrowRight class="home-search-arrow" :size="17" aria-hidden="true" /></button>
+        <input data-preload-route="search" v-model="keyword" type="search" :inputmode="rememberedSearchMode === 'exact' ? 'numeric' : 'search'" aria-label="搜索知识库" :placeholder="searchPlaceholder" autocomplete="off" />
+        <button data-preload-route="search" type="submit"><span><span class="home-search-verb">开始</span>搜索</span><ArrowRight class="home-search-arrow" :size="17" aria-hidden="true" /></button>
       </form>
       <div class="home-random">
         <div class="home-random-controls">
-          <button type="button" class="random-button" :disabled="randomLoading" @click="goRandom()">
+          <button data-preload-route="entry-detail" type="button" class="random-button" :disabled="randomLoading" @click="goRandom()">
             <Shuffle :size="17" aria-hidden="true" />{{ randomLoading ? '加载中…' : '随手回顾' }}
           </button>
           <button

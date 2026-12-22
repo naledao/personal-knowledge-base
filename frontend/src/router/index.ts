@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { createRouter, createWebHistory, loadRouteLocation } from 'vue-router'
+import { createRouter, createWebHistory, loadRouteLocation, type RouteLocationRaw } from 'vue-router'
 
 const isNativeAndroid = typeof navigator !== 'undefined' && navigator.userAgent.includes('KnowledgeInterviewAndroid/')
 const scrollPositions = new Map<string, { left: number; top: number }>()
@@ -49,24 +49,93 @@ router.afterEach((to) => {
   document.title = `${String(to.meta.title ?? '个人知识库')} - 个人知识库`
 })
 
-// 首屏绘制后逐个预加载常用页面，仅加载组件模块，不挂载页面或请求业务数据。
-export function scheduleRoutePreload() {
-  const paths = ['/search', '/entries/1', '/categories/1', '/topics/1', '/', '/api-key', '/study-profiles', '/jianguoyun', '/database-backup']
+// 使用命名路由定位组件，示例参数仅用于解析，不会触发页面接口。
+const preloadTargets: RouteLocationRaw[] = [
+  { name: 'search' },
+  { name: 'entry-detail', params: { id: '1' } },
+  { name: 'category-detail', params: { id: '1' } },
+  { name: 'topic-detail', params: { id: '1' } },
+  { name: 'home' },
+  { name: 'api-key' },
+  { name: 'study-profiles' },
+  { name: 'jianguoyun-auth' },
+  { name: 'database-backup' },
+]
+let routePreloadScheduled = false
+const pendingPreloads = new Map<NonNullable<typeof router.currentRoute.value.name>, Promise<void>>()
+
+function canPreload() {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
-  if (connection?.saveData || ['slow-2g', '2g'].includes(connection?.effectiveType ?? '')) return
+  return !connection?.saveData && !['slow-2g', '2g'].includes(connection?.effectiveType ?? '')
+}
+
+function resolvePreloadTarget(target: RouteLocationRaw) {
+  if (!canPreload()) return
+  try {
+    const route = router.resolve(target)
+    if (route.name == null || route.name === router.currentRoute.value.name || route.name === 'not-found') return
+    if (route.matched.some(record => record.redirect)) return
+    if (!route.matched.some(record => Object.values(record.components ?? {}).some(component => typeof component === 'function' && !('displayName' in component)))) return
+    return route
+  } catch {
+    // 路由配置变化不应影响页面正常使用。
+  }
+}
+
+// 空闲队列与用户交互共用同一份进行中任务，按路由名称去重。
+export function preloadRoute(target: RouteLocationRaw): Promise<void> {
+  const route = resolvePreloadTarget(target)
+  if (!route || route.name == null) return Promise.resolve()
+  const name = route.name
+  const pending = pendingPreloads.get(name)
+  if (pending) return pending
+  const task = Promise.resolve().then(() => loadRouteLocation(route)).then(() => {}).catch(() => {
+    // 预加载失败静默降级，允许后续正常导航或再次预加载。
+  }).finally(() => pendingPreloads.delete(name))
+  pendingPreloads.set(name, task)
+  return task
+}
+
+// 捕获不冒泡的 pointerenter / focus，统一覆盖 RouterLink 和显式标记的按钮。
+function preloadFromInteraction(event: Event) {
+  if (!(event.target instanceof Element)) return
+  const element = event.target.closest('a[href], [data-preload-route]')
+  if (!element || (event.type === 'pointerenter' && element !== event.target)) return
+  const name = element.getAttribute('data-preload-route')
+  if (name) {
+    const target = preloadTargets.find(item => typeof item === 'object' && 'name' in item && item.name === name)
+    if (target) void preloadRoute(target)
+    return
+  }
+  if (!(element instanceof HTMLAnchorElement) || element.hasAttribute('download') || (element.target && element.target !== '_self')) return
+  const url = new URL(element.href, window.location.href)
+  const base = router.options.history.base.replace(/\/$/, '')
+  if (url.origin !== window.location.origin || (base && url.pathname !== base && !url.pathname.startsWith(`${base}/`))) return
+  const path = url.pathname.slice(base.length) || '/'
+  void preloadRoute(`${path}${url.search}${url.hash}`)
+}
+
+export function scheduleRoutePreload() {
+  if (routePreloadScheduled || !canPreload()) return
+  routePreloadScheduled = true
+  document.addEventListener('pointerenter', preloadFromInteraction, true)
+  document.addEventListener('focus', preloadFromInteraction, true)
+  const queue = [...preloadTargets]
 
   function scheduleNext() {
-    if (!paths.length) return
+    if (!canPreload()) return
+    // 已加载或正在加载的页面直接跳过，不占用下一次空闲时段。
+    while (queue.length) {
+      const route = resolvePreloadTarget(queue[0]!)
+      if (route && route.name != null && !pendingPreloads.has(route.name)) break
+      queue.shift()
+    }
+    const target = queue.shift()
+    if (!target) return
     const run = async () => {
-      const path = paths.shift()
-      if (!path) return
-      try {
-        await loadRouteLocation(router.resolve(path))
-      } catch {
-        // 预加载失败不影响正常导航，实际访问时仍可重新加载。
-      } finally {
-        scheduleNext()
-      }
+      await preloadRoute(target)
+      scheduleNext()
     }
     if (typeof window.requestIdleCallback === 'function') {
       window.requestIdleCallback(() => { void run() })
@@ -75,8 +144,8 @@ export function scheduleRoutePreload() {
     }
   }
 
-  // 双帧等待，避免与初始路由的首次绘制争抢执行时间。
-  requestAnimationFrame(() => requestAnimationFrame(scheduleNext))
+  // 首屏绘制后再启动串行空闲预加载，不挂载组件。
+  window.requestAnimationFrame(() => window.requestAnimationFrame(scheduleNext))
 }
 
 export default router
