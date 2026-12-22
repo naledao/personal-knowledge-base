@@ -111,8 +111,8 @@ onUnmounted(() => {
           <label for="header-search-input" class="visually-hidden">搜索知识点</label>
           <Search class="search-icon" :size="18" aria-hidden="true" />
           <SearchModeSelect v-model="searchModeModel" :options="SEARCH_MODE_OPTIONS" variant="header" />
-          <input id="header-search-input" v-model="searchKeyword" type="search" :placeholder="searchPlaceholder" :inputmode="searchMode === 'exact' ? 'numeric' : 'search'" autocomplete="off" />
-          <button type="submit" aria-label="搜索知识">搜索</button>
+          <input data-preload-route="search" id="header-search-input" v-model="searchKeyword" type="search" :placeholder="searchPlaceholder" :inputmode="searchMode === 'exact' ? 'numeric' : 'search'" autocomplete="off" />
+          <button data-preload-route="search" type="submit" aria-label="搜索知识">搜索</button>
         </form>
 
         <div class="header-actions">
@@ -146,7 +146,7 @@ onUnmounted(() => {
       <Transition name="mobile-nav-transition">
         <nav v-if="menuOpen" id="mobile-navigation" class="mobile-nav" aria-label="移动端导航">
           <RouterLink to="/" :class="{ 'is-active': activeSection === 'home' }" @click="closeMenu"><span class="mobile-nav-label"><House :size="18" />首页</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>
-          <RouterLink to="/search" :class="{ 'is-active': activeSection === 'explore' }" @click="closeMenu"><span class="mobile-nav-label"><Compass :size="18" />探索</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>
+          <RouterLink data-preload-route="search" to="/search" :class="{ 'is-active': activeSection === 'explore' }" @click="closeMenu"><span class="mobile-nav-label"><Compass :size="18" />探索</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/ai" @click="closeMenu"><span class="mobile-nav-label"><Bot :size="18" />AI 助手</span><ChevronRight :size="17" aria-hidden="true" /></a>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/stylus" @click="closeMenu"><span class="mobile-nav-label"><PenTool :size="18" />手写笔模式</span><ChevronRight :size="17" aria-hidden="true" /></a>
           <RouterLink to="/jianguoyun" :class="{ 'is-active': activeSection === 'jianguoyun' }" @click="closeMenu"><span class="mobile-nav-label"><Cloud :size="18" />坚果云认证</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>

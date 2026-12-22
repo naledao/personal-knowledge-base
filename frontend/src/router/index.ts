@@ -65,7 +65,7 @@ let routePreloadScheduled = false
 const pendingPreloads = new Map<NonNullable<typeof router.currentRoute.value.name>, Promise<void>>()
 
 function canPreload() {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false
+  if (typeof window === 'undefined' || typeof document === 'undefined' || typeof navigator === 'undefined') return false
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
   return !connection?.saveData && !['slow-2g', '2g'].includes(connection?.effectiveType ?? '')
 }
@@ -109,7 +109,13 @@ function preloadFromInteraction(event: Event) {
     return
   }
   if (!(element instanceof HTMLAnchorElement) || element.hasAttribute('download') || (element.target && element.target !== '_self')) return
-  const url = new URL(element.href, window.location.href)
+  let url: URL
+  try {
+    url = new URL(element.href, window.location.href)
+  } catch {
+    // 忽略正文中的畸形链接，避免交互预加载抛出异常。
+    return
+  }
   const base = router.options.history.base.replace(/\/$/, '')
   if (url.origin !== window.location.origin || (base && url.pathname !== base && !url.pathname.startsWith(`${base}/`))) return
   const path = url.pathname.slice(base.length) || '/'
