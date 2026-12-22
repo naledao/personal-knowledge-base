@@ -12,15 +12,16 @@
 .study-page .primary-btn { background: #2563eb; color: #fff; }
 .study-page .primary-btn:hover:not(:disabled) { background: #1d4ed8; }
 .study-page .ghost-btn:disabled, .study-page .primary-btn:disabled, .study-page .secondary-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-.study-page .banner { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; font-size: 13px; margin-bottom: 14px; margin: 10px 0 0; overflow-wrap: anywhere; }
+.study-page .banner { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; font-size: 13px; margin: 10px 0 0; overflow-wrap: anywhere; }
 .study-page .banner.is-success { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
 .study-page .banner.is-error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
 .study-page .loading-box { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 48px 0; color: #64748b; font-size: 14px; }
 .study-page .study-layout { display: grid; grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); gap: 24px; align-items: stretch; }
 .study-page .profile-list { display: flex; flex-direction: row; gap: 8px; flex: 1; min-width: 0; overflow-x: auto; padding: 2px 2px 6px; }
 .study-page .profile-item { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; cursor: pointer; transition: border-color 0.15s, background 0.15s; background: #fff; display: inline-flex; align-items: center; flex: 0 0 auto; gap: 8px; max-width: 240px; }
-.study-page .profile-item:hover { border-color: #93c5fd; }
+.study-page button.profile-item:hover { border-color: #93c5fd; }
 .study-page .profile-item.is-active { border-color: #2563eb; background: #f8fbff; }
+.study-page .profile-item.is-readonly { cursor: default; }
 .study-page .profile-name { font-size: 14px; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .study-page .default-pill { font-size: 11px; font-weight: 600; color: #1d4ed8; background: #dbeafe; padding: 2px 8px; border-radius: 999px; }
 .study-page .profile-item-actions { display: flex; gap: 6px; flex-shrink: 0; }

@@ -13,7 +13,7 @@ const emit = defineEmits<{ select: [profile: StudyProfileDetail]; setDefault: [c
         <strong class="profile-name">{{ item.name }}</strong>
         <span v-if="item.isDefault" class="default-pill">默认</span>
       </button>
-      <span v-if="isCreating" class="profile-item is-active">新建画像</span>
+      <span v-if="isCreating" class="profile-item is-active is-readonly">新建画像</span>
     </div>
     <div v-if="!isCreating && selectedProfile" class="profile-item-actions">
       <button v-if="!selectedProfile.isDefault" type="button" class="mini-btn" :disabled="actingCode !== null" @click="emit('setDefault', selectedProfile.profileCode)"><Star :size="14" />设为默认</button>
