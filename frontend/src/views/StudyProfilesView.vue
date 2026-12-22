@@ -6,12 +6,7 @@ import {
   LoaderCircle,
   Plus,
   RefreshCw,
-  Save,
   SlidersHorizontal,
-  Star,
-  ArrowUpDown,
-  RotateCcw,
-  Trash2,
 } from '@lucide/vue'
 import {
   deleteStudyProfile,
@@ -32,6 +27,11 @@ import {
   updatePostQuizActionSettings,
   updateQuizPhrasingPreferenceSettings,
 } from '../api/mcpSetup'
+import '../components/study-profiles/workspace.css'
+import ProfileSwitch from '../components/study-profiles/ProfileSwitch.vue'
+import ProfileConfig from '../components/study-profiles/ProfileConfig.vue'
+import ProfileWeights from '../components/study-profiles/ProfileWeights.vue'
+import GlobalSetting from '../components/study-profiles/GlobalSetting.vue'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
 
@@ -115,6 +115,7 @@ const SCOPE_OPTIONS: { value: QuizScopeSource; label: string }[] = [
   { value: 'kb_topic', label: '知识库专题 (kb_topic)' },
 ]
 
+const activeTab = ref<'profiles' | 'global'>('profiles')
 const profiles = ref<StudyProfileDetail[]>([])
 const loading = ref(false)
 const saving = ref(false)
@@ -171,15 +172,6 @@ const maxWeightProbability = computed(() => {
   const items = weightSummary.value?.items ?? []
   return items.reduce((max, item) => Math.max(max, item.drawProbability), 0)
 })
-
-function formatProbability(probability: number): string {
-  return `${(probability * 100).toFixed(2)}%`
-}
-
-function formatDrawnTime(value: string | null): string {
-  if (!value) return '—'
-  return value.replace('T', ' ').slice(5, 16)
-}
 
 async function loadScopeWeights(profileCode = selectedCode.value, scopeSource = form.scopeSource) {
   if (!profileCode || isCreating.value) {
@@ -239,12 +231,6 @@ function clearNotice() {
   errorMessage.value = ''
 }
 
-function scopeLabel(source: QuizScopeSource): string {
-  if (source === 'kb_category') return '知识库分类'
-  if (source === 'kb_topic') return '知识库专题'
-  return '自定义大纲'
-}
-
 function fillForm(profile: StudyProfileDetail) {
   isCreating.value = false
   selectedCode.value = profile.profileCode
@@ -256,6 +242,12 @@ function fillForm(profile: StudyProfileDetail) {
   form.techStackRule = profile.techStackRule
   form.explainStyleRule = profile.explainStyleRule
   void loadScopeWeights(profile.profileCode, profile.scopeSource)
+}
+
+function selectProfile(profile: StudyProfileDetail) {
+  if (!isCreating.value && selectedCode.value === profile.profileCode) return
+  clearNotice()
+  fillForm(profile)
 }
 
 function startCreate() {
@@ -468,473 +460,36 @@ onMounted(() => {
 
 <template>
   <section class="study-page" aria-labelledby="study-page-title">
-    <div class="study-card">
-      <header class="page-head">
-        <div class="head-title">
-          <span class="brand-badge" aria-hidden="true">
-            <SlidersHorizontal :size="21" />
-          </span>
-          <div class="title-row">
-            <h1 id="study-page-title">学习与出题画像</h1>
-            <HelpButton label="查看学习画像说明" @click="openHelp('overview')" />
+    <header class="page-head">
+      <div class="head-title"><span class="brand-badge" aria-hidden="true"><SlidersHorizontal :size="21" /></span><div class="title-row"><h1 id="study-page-title">学习与出题画像</h1><HelpButton label="查看学习画像说明" @click="openHelp('overview')" /></div></div>
+      <div class="head-actions">
+        <button type="button" class="ghost-btn" :disabled="loading" @click="refreshAll()"><RefreshCw :size="15" :class="{ 'is-spin': loading }" />刷新</button>
+        <button v-if="activeTab === 'profiles'" type="button" class="ghost-btn" @click="startCreate"><Plus :size="15" />新建画像</button>
+      </div>
+    </header>
+    <nav class="study-tabs" aria-label="学习画像设置分类">
+      <button type="button" :class="{ 'is-active': activeTab === 'profiles' }" :aria-pressed="activeTab === 'profiles'" @click="activeTab = 'profiles'">画像</button>
+      <button type="button" :class="{ 'is-active': activeTab === 'global' }" :aria-pressed="activeTab === 'global'" @click="activeTab = 'global'">全局设置</button>
+    </nav>
+    <div v-show="activeTab === 'profiles'" class="study-card">
+      <div v-if="loading && profiles.length === 0" class="loading-box"><LoaderCircle :size="20" class="is-spin" />正在加载学习画像…</div>
+      <template v-else>
+        <ProfileSwitch :profiles="profiles" :selected-code="selectedCode" :is-creating="isCreating" :acting-code="actingCode" @select="selectProfile" @set-default="handleSetDefault" @remove="handleDelete" />
+        <div class="study-layout">
+          <div class="config-column">
+            <ProfileConfig :form="form" :is-creating="isCreating" :saving="saving" :parsed-topics="parsedTopics" :scope-options="SCOPE_OPTIONS" @save="handleSave" @help="openHelp" />
+            <div v-if="successMessage" class="banner is-success" role="status"><CheckCircle2 :size="17" />{{ successMessage }}</div>
+            <div v-if="errorMessage" class="banner is-error" role="alert"><AlertCircle :size="17" />{{ errorMessage }}</div>
           </div>
+          <ProfileWeights v-if="!isCreating && selectedCode" v-model:keyword="weightKeyword" v-model:sort-order="weightSortOrder" :weight-summary="weightSummary" :weights-loading="weightsLoading" :weights-resetting="weightsResetting" :weights-error="weightsError" :filtered-weight-items="filteredWeightItems" :max-weight-probability="maxWeightProbability" @refresh="loadScopeWeights()" @reset="handleResetWeights" @help="openHelp" />
+          <section v-else class="weight-card"><h2 class="panel-title">出题权重分布</h2><div class="weight-empty">暂无权重数据</div></section>
         </div>
-        <div class="head-actions">
-          <button type="button" class="ghost-btn" :disabled="loading" @click="refreshAll()">
-            <RefreshCw :size="15" :class="{ 'is-spin': loading }" />
-            <span>刷新</span>
-          </button>
-          <button type="button" class="primary-btn" @click="startCreate">
-            <Plus :size="15" />
-            <span>新建画像</span>
-          </button>
-        </div>
-      </header>
-
-      <div v-if="successMessage" class="banner is-success" role="status">
-        <CheckCircle2 :size="17" />
-        <span>{{ successMessage }}</span>
-      </div>
-      <div v-if="errorMessage" class="banner is-error" role="alert">
-        <AlertCircle :size="17" />
-        <span>{{ errorMessage }}</span>
-      </div>
-
-      <div v-if="loading && profiles.length === 0" class="loading-box">
-        <LoaderCircle :size="20" class="is-spin" />
-        <span>正在加载学习画像…</span>
-      </div>
-
-      <div v-else class="study-layout">
-        <aside class="profile-list" aria-label="学习画像列表">
-          <div
-            v-for="item in profiles"
-            :key="item.profileCode"
-            class="profile-item"
-            :class="{ 'is-active': !isCreating && selectedCode === item.profileCode }"
-            @click="fillForm(item)"
-          >
-            <div class="profile-item-top">
-              <strong class="profile-name">{{ item.name }}</strong>
-              <span v-if="item.isDefault" class="default-pill">默认</span>
-            </div>
-            <div class="profile-meta">
-              <code>{{ item.profileCode }}</code>
-              <span>{{ scopeLabel(item.scopeSource) }}</span>
-              <span v-if="item.scopeSource === 'profile'">{{ item.topics.length }} 项</span>
-            </div>
-            <div class="profile-item-actions" @click.stop>
-              <button
-                v-if="!item.isDefault"
-                type="button"
-                class="mini-btn"
-                :disabled="actingCode === item.profileCode"
-                @click="handleSetDefault(item.profileCode)"
-              >
-                <Star :size="13" />
-                <span>设为默认</span>
-              </button>
-              <button
-                type="button"
-                class="mini-btn is-danger"
-                :disabled="profiles.length <= 1 || actingCode === item.profileCode"
-                @click="handleDelete(item)"
-              >
-                <Trash2 :size="13" />
-                <span>删除</span>
-              </button>
-            </div>
-          </div>
-        </aside>
-
-        <div class="editor-column">
-        <form class="profile-editor" @submit.prevent="handleSave">
-          <div class="editor-grid">
-            <div class="field">
-              <div class="label-with-help">
-                <label for="profile-code-input">画像标识</label>
-                <HelpButton size="sm" label="查看画像标识说明" @click="openHelp('profileCode')" />
-              </div>
-              <input
-                id="profile-code-input"
-                v-model="form.profileCode"
-                type="text"
-                :disabled="!isCreating"
-                placeholder="例如 ai-agent"
-                autocomplete="off"
-                required
-              />
-            </div>
-
-            <div class="field">
-              <label for="profile-name-input">画像名称</label>
-              <input
-                id="profile-name-input"
-                v-model="form.name"
-                type="text"
-                placeholder="例如 AI Agent 专项"
-                autocomplete="off"
-                required
-              />
-            </div>
-          </div>
-
-          <div class="field">
-            <div class="label-with-help">
-              <label for="scope-source-select">出题范围来源</label>
-              <HelpButton size="sm" label="查看出题范围来源说明" @click="openHelp('scopeSource')" />
-            </div>
-            <select id="scope-source-select" v-model="form.scopeSource">
-              <option v-for="opt in SCOPE_OPTIONS" :key="opt.value" :value="opt.value">
-                {{ opt.label }}
-              </option>
-            </select>
-          </div>
-
-          <div class="field">
-            <div class="label-with-help">
-              <label for="topics-textarea">自定义出题大纲（{{ parsedTopics.length }} 项）</label>
-              <HelpButton size="sm" label="查看自定义出题大纲说明" @click="openHelp('topics')" />
-            </div>
-            <textarea
-              id="topics-textarea"
-              v-model="form.topicsText"
-              rows="8"
-              placeholder="每行一个方向，例如：Redis"
-            />
-          </div>
-
-          <div class="field">
-            <div class="label-with-help">
-              <label for="tech-stack-input">默认技术栈偏好</label>
-              <HelpButton size="sm" label="查看默认技术栈偏好说明" @click="openHelp('techStackRule')" />
-            </div>
-            <textarea
-              id="tech-stack-input"
-              v-model="form.techStackRule"
-              rows="2"
-              placeholder="例如：后端默认 Java 生态，前端默认 Vue 生态"
-            />
-          </div>
-
-          <div class="field">
-            <div class="label-with-help">
-              <label for="explain-style-input">额外讲解风格补充</label>
-              <HelpButton size="sm" label="查看额外讲解风格说明" @click="openHelp('explainStyleRule')" />
-            </div>
-            <textarea
-              id="explain-style-input"
-              v-model="form.explainStyleRule"
-              rows="2"
-              placeholder="可选"
-            />
-          </div>
-
-          <div class="editor-footer">
-            <label class="checkbox-row">
-              <input v-model="form.isDefault" type="checkbox" />
-              <span>设为默认激活画像</span>
-            </label>
-            <button type="submit" class="primary-btn" :disabled="saving">
-              <LoaderCircle v-if="saving" :size="15" class="is-spin" />
-              <Save v-else :size="15" />
-              <span>{{ isCreating ? '创建画像' : '保存修改' }}</span>
-            </button>
-          </div>
-        </form>
-
-        <section v-if="!isCreating && selectedCode" class="weight-card" aria-labelledby="weight-panel-title">
-          <div class="weight-head">
-            <div class="label-with-help">
-              <h2 id="weight-panel-title">出题权重分布</h2>
-              <HelpButton size="sm" label="查看出题权重说明" @click="openHelp('weights')" />
-            </div>
-            <div class="weight-actions">
-              <button type="button" class="mini-btn" :disabled="weightsLoading" @click="loadScopeWeights()">
-                <RefreshCw :size="13" :class="{ 'is-spin': weightsLoading }" />
-                <span>刷新</span>
-              </button>
-              <button
-                type="button"
-                class="mini-btn is-danger"
-                :disabled="weightsResetting || !weightSummary || weightSummary.totalCount === 0"
-                @click="handleResetWeights"
-              >
-                <LoaderCircle v-if="weightsResetting" :size="13" class="is-spin" />
-                <RotateCcw v-else :size="13" />
-                <span>重置权重</span>
-              </button>
-            </div>
-          </div>
-
-          <div v-if="weightsError" class="banner is-error" role="alert">
-            <AlertCircle :size="15" />
-            <span>{{ weightsError }}</span>
-          </div>
-
-          <div v-if="weightSummary" class="weight-stats">
-            <span class="stat-pill">共 {{ weightSummary.totalCount }} 项</span>
-            <span class="stat-pill">累计抽题 {{ weightSummary.totalDraws }} 次</span>
-            <span v-if="weightSummary.totalCount > 0" class="stat-pill">权重 {{ weightSummary.minWeight }} ~ {{ weightSummary.maxWeight }}</span>
-          </div>
-
-          <div v-if="weightSummary && weightSummary.totalCount > 0" class="weight-toolbar">
-            <input
-              v-model="weightKeyword"
-              type="search"
-              class="weight-search"
-              placeholder="筛选方向"
-              aria-label="筛选出题方向"
-            />
-            <button
-              type="button"
-              class="mini-btn"
-              @click="weightSortOrder = weightSortOrder === 'asc' ? 'desc' : 'asc'"
-            >
-              <ArrowUpDown :size="13" />
-              <span>{{ weightSortOrder === 'asc' ? '低权重优先' : '高权重优先' }}</span>
-            </button>
-          </div>
-
-          <div v-if="weightsLoading && !weightSummary" class="weight-empty">
-            <LoaderCircle :size="16" class="is-spin" />
-            <span>加载权重分布…</span>
-          </div>
-          <div v-else-if="!weightSummary || weightSummary.totalCount === 0" class="weight-empty">
-            <span>当前范围暂无条目</span>
-          </div>
-          <div v-else-if="filteredWeightItems.length === 0" class="weight-empty">
-            <span>无匹配方向</span>
-          </div>
-          <div v-else class="weight-table-wrap">
-            <table class="weight-table">
-              <thead>
-                <tr>
-                  <th>方向</th>
-                  <th>权重</th>
-                  <th>已抽</th>
-                  <th>抽中概率</th>
-                  <th>最近抽中</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="item in filteredWeightItems" :key="item.topicName">
-                  <td class="col-topic">{{ item.topicName }}</td>
-                  <td><span class="weight-badge">{{ item.weight }}</span></td>
-                  <td>{{ item.drawCount }}</td>
-                  <td class="col-prob">
-                    <div class="prob-cell">
-                      <span>{{ formatProbability(item.drawProbability) }}</span>
-                      <span class="prob-bar">
-                        <span
-                          class="prob-fill"
-                          :style="{ width: `${maxWeightProbability > 0 ? Math.max(4, (item.drawProbability / maxWeightProbability) * 100) : 0}%` }"
-                        />
-                      </span>
-                    </div>
-                  </td>
-                  <td class="col-time">{{ formatDrawnTime(item.lastDrawnAt) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-        </div>
-      </div>
+      </template>
     </div>
-
-    <div class="study-card post-quiz-card">
-      <header class="post-quiz-head">
-        <div class="label-with-help">
-          <h2 id="quiz-phrasing-title">出题表述偏好</h2>
-          <span class="global-pill">全局 MCP 设置</span>
-          <HelpButton size="sm" label="查看出题表述偏好说明" @click="openHelp('quizPhrasingPreference')" />
-        </div>
-        <span class="char-counter">{{ quizPhrasingDraft.length }} / 4000</span>
-      </header>
-
-      <div v-if="quizPhrasingSuccess" class="banner is-success" role="status">
-        <CheckCircle2 :size="17" />
-        <span>{{ quizPhrasingSuccess }}</span>
-      </div>
-      <div v-if="quizPhrasingError" class="banner is-error" role="alert">
-        <AlertCircle :size="17" />
-        <span>{{ quizPhrasingError }}</span>
-      </div>
-
-      <form class="post-quiz-form" @submit.prevent="handleSaveQuizPhrasingPreference">
-        <div class="field">
-          <textarea
-            id="quiz-phrasing-textarea"
-            v-model="quizPhrasingDraft"
-            rows="3"
-            maxlength="4000"
-            :disabled="quizPhrasingLoading || quizPhrasingSaving"
-            placeholder="留空表示无额外偏好"
-          />
-        </div>
-        <div class="post-quiz-footer">
-          <button
-            type="button"
-            class="ghost-btn"
-            :disabled="quizPhrasingLoading || quizPhrasingSaving || (!quizPhrasingDraft && !quizPhrasingSaved)"
-            @click="handleClearQuizPhrasingPreference"
-          >
-            <Trash2 :size="14" />
-            <span>清空</span>
-          </button>
-          <button
-            type="submit"
-            class="primary-btn"
-            :disabled="quizPhrasingLoading || quizPhrasingSaving"
-          >
-            <LoaderCircle v-if="quizPhrasingSaving" :size="15" class="is-spin" />
-            <Save v-else :size="15" />
-            <span>保存设置</span>
-          </button>
-        </div>
-      </form>
+    <div v-show="activeTab === 'global'" class="study-card global-layout">
+      <GlobalSetting v-model="quizPhrasingDraft" title="出题表述偏好" field-id="quiz-phrasing-textarea" :loading="quizPhrasingLoading" :saving="quizPhrasingSaving" :saved="quizPhrasingSaved" :error="quizPhrasingError" :success="quizPhrasingSuccess" placeholder="留空表示无额外偏好" primary @save="handleSaveQuizPhrasingPreference" @clear="handleClearQuizPhrasingPreference" @help="openHelp('quizPhrasingPreference')" />
+      <GlobalSetting v-model="postQuizActionDraft" title="出题后动作" field-id="post-quiz-action-textarea" :loading="postQuizActionLoading" :saving="postQuizActionSaving" :saved="postQuizActionSaved" :error="postQuizActionError" :success="postQuizActionSuccess" placeholder="留空表示无额外动作" @save="handleSavePostQuizAction" @clear="handleClearPostQuizAction" @help="openHelp('postQuizAction')" />
     </div>
-
-    <div class="study-card post-quiz-card">
-      <header class="post-quiz-head">
-        <div class="label-with-help">
-          <h2 id="post-quiz-action-title">出题后动作</h2>
-          <span class="global-pill">全局 MCP 设置</span>
-          <HelpButton size="sm" label="查看出题后动作说明" @click="openHelp('postQuizAction')" />
-        </div>
-        <span class="char-counter">{{ postQuizActionDraft.length }} / 4000</span>
-      </header>
-
-      <div v-if="postQuizActionSuccess" class="banner is-success" role="status">
-        <CheckCircle2 :size="17" />
-        <span>{{ postQuizActionSuccess }}</span>
-      </div>
-      <div v-if="postQuizActionError" class="banner is-error" role="alert">
-        <AlertCircle :size="17" />
-        <span>{{ postQuizActionError }}</span>
-      </div>
-
-      <form class="post-quiz-form" @submit.prevent="handleSavePostQuizAction">
-        <div class="field">
-          <textarea
-            id="post-quiz-action-textarea"
-            v-model="postQuizActionDraft"
-            rows="3"
-            maxlength="4000"
-            :disabled="postQuizActionLoading || postQuizActionSaving"
-            placeholder="留空表示无额外动作"
-          />
-        </div>
-        <div class="post-quiz-footer">
-          <button
-            type="button"
-            class="ghost-btn"
-            :disabled="postQuizActionLoading || postQuizActionSaving || (!postQuizActionDraft && !postQuizActionSaved)"
-            @click="handleClearPostQuizAction"
-          >
-            <Trash2 :size="14" />
-            <span>清空</span>
-          </button>
-          <button
-            type="submit"
-            class="primary-btn"
-            :disabled="postQuizActionLoading || postQuizActionSaving"
-          >
-            <LoaderCircle v-if="postQuizActionSaving" :size="15" class="is-spin" />
-            <Save v-else :size="15" />
-            <span>保存设置</span>
-          </button>
-        </div>
-      </form>
-    </div>
-
-    <HelpModal v-model:open="helpOpen" :title="activeHelp?.title ?? ''">
-      <ul v-if="activeHelp" class="help-modal-list">
-        <li v-for="(line, idx) in activeHelp.items" :key="idx">{{ line }}</li>
-      </ul>
-    </HelpModal>
+    <HelpModal v-model:open="helpOpen" :title="activeHelp?.title ?? ''"><ul v-if="activeHelp" class="study-profile-help-list"><li v-for="(line, idx) in activeHelp.items" :key="idx">{{ line }}</li></ul></HelpModal>
   </section>
 </template>
-
-<style scoped>
-.study-page { max-width: 1040px; margin: 0 auto; padding: 6px 0 28px; }
-.study-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04); }
-.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-.head-title { display: flex; align-items: center; gap: 12px; }
-.brand-badge { width: 40px; height: 40px; border-radius: 12px; background: #eff6ff; color: #2563eb; display: grid; place-items: center; }
-.title-row { display: flex; align-items: center; gap: 8px; }
-.title-row h1 { margin: 0; font-size: 20px; font-weight: 700; color: #0f172a; }
-.head-actions { display: flex; align-items: center; gap: 8px; }
-.ghost-btn, .primary-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; border: 1px solid transparent; }
-.ghost-btn { background: #f8fafc; border-color: #e2e8f0; color: #334155; }
-.ghost-btn:hover:not(:disabled) { background: #f1f5f9; }
-.primary-btn { background: #2563eb; color: #fff; }
-.primary-btn:hover:not(:disabled) { background: #1d4ed8; }
-.ghost-btn:disabled, .primary-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-.banner { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; font-size: 13px; margin-bottom: 14px; }
-.banner.is-success { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-.banner.is-error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
-.loading-box { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 48px 0; color: #64748b; font-size: 14px; }
-.study-layout { display: grid; grid-template-columns: 290px 1fr; gap: 18px; align-items: start; }
-.profile-list { display: flex; flex-direction: column; gap: 10px; }
-.profile-item { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; cursor: pointer; transition: border-color 0.15s, background 0.15s; background: #fff; }
-.profile-item:hover { border-color: #93c5fd; }
-.profile-item.is-active { border-color: #2563eb; background: #f8fbff; }
-.profile-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.profile-name { font-size: 14px; color: #0f172a; }
-.default-pill { font-size: 11px; font-weight: 600; color: #1d4ed8; background: #dbeafe; padding: 2px 8px; border-radius: 999px; }
-.profile-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: #64748b; margin-bottom: 10px; }
-.profile-meta code { background: #f1f5f9; padding: 1px 6px; border-radius: 6px; color: #334155; }
-.profile-item-actions { display: flex; gap: 6px; }
-.mini-btn { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 4px 8px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; color: #334155; cursor: pointer; }
-.mini-btn:hover:not(:disabled) { background: #f8fafc; }
-.mini-btn.is-danger { color: #dc2626; border-color: #fecaca; }
-.mini-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.profile-editor { display: flex; flex-direction: column; gap: 14px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; background: #fcfdff; }
-.editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.field { display: flex; flex-direction: column; gap: 6px; }
-.field label { font-size: 13px; font-weight: 600; color: #1e293b; }
-.label-with-help { display: flex; align-items: center; gap: 6px; }
-.field input[type='text'], .field select, .field textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 11px; font-size: 13px; color: #0f172a; background: #fff; font-family: inherit; }
-.field input:disabled { background: #f1f5f9; color: #64748b; }
-.field textarea { resize: vertical; line-height: 1.55; }
-.editor-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
-.checkbox-row { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; cursor: pointer; }
-.post-quiz-card { margin-top: 18px; display: flex; flex-direction: column; gap: 12px; }
-.post-quiz-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.post-quiz-head h2 { margin: 0; font-size: 16px; color: #0f172a; }
-.global-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-weight: 600; }
-.char-counter { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
-.post-quiz-form { display: flex; flex-direction: column; gap: 12px; }
-.post-quiz-footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-.help-modal-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.6; color: #334155; }
-.is-spin { animation: spin 0.9s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.editor-column { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.weight-card { display: flex; flex-direction: column; gap: 12px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; background: #fff; }
-.weight-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.weight-head h2 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
-.weight-actions { display: flex; align-items: center; gap: 6px; }
-.weight-stats { display: flex; flex-wrap: wrap; gap: 6px; }
-.stat-pill { font-size: 12px; color: #334155; background: #f1f5f9; padding: 3px 9px; border-radius: 999px; font-weight: 600; }
-.weight-toolbar { display: flex; align-items: center; gap: 8px; }
-.weight-search { flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 10px; font-size: 13px; color: #0f172a; background: #fff; }
-.weight-empty { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 20px 0; font-size: 13px; color: #64748b; }
-.weight-table-wrap { max-height: 340px; overflow: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
-.weight-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.weight-table th, .weight-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #f1f5f9; white-space: nowrap; }
-.weight-table th { position: sticky; top: 0; background: #f8fafc; color: #475569; font-weight: 600; z-index: 1; }
-.weight-table tr:last-child td { border-bottom: none; }
-.col-topic { white-space: normal; word-break: break-word; color: #0f172a; font-weight: 500; min-width: 140px; }
-.weight-badge { display: inline-block; min-width: 24px; text-align: center; padding: 1px 7px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-weight: 700; }
-.col-prob { min-width: 120px; }
-.prob-cell { display: flex; flex-direction: column; gap: 4px; color: #334155; }
-.prob-bar { display: block; width: 100%; height: 5px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
-.prob-fill { display: block; height: 100%; border-radius: 999px; background: #2563eb; }
-.col-time { color: #64748b; font-size: 12px; }
-@media (max-width: 820px) {
-  .study-layout, .editor-grid { grid-template-columns: 1fr; }
-  .study-card { padding: 14px; }
-}
-</style>
