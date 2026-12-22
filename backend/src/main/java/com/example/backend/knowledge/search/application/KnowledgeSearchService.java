@@ -118,7 +118,7 @@ public class KnowledgeSearchService {
                     ? repository.searchQuestions(terms, lead, entryType, tag, starred, CANDIDATE_LIMIT)
                     : repository.search(kind, terms, lead, CANDIDATE_LIMIT);
             truncated |= candidates.size() >= CANDIDATE_LIMIT;
-            byKind.put(kind, candidates.stream().map(candidate -> toHit(candidate, terms)).toList());
+            byKind.put(kind, candidates.stream().map(candidate -> toRankedHit(candidate, terms)).toList());
         }
 
         List<KnowledgeSearchResult.Hit> matched = new ArrayList<>();
@@ -131,7 +131,9 @@ public class KnowledgeSearchService {
         int totalPages = Math.max(1, (total + size - 1) / size);
         int currentPage = Math.min(page, totalPages);
         int from = (currentPage - 1) * size;
-        List<KnowledgeSearchResult.Hit> pageItems = attachTags(List.copyOf(matched.subList(from, Math.min(total, from + size))));
+        // total 仍为截断后的候选数，每种类型最多 CANDIDATE_LIMIT 条。
+        List<KnowledgeSearchResult.Hit> pageItems = attachTags(attachQuestionBodies(
+                List.copyOf(matched.subList(from, Math.min(total, from + size))), terms));
 
         int categories = byKind.get(KnowledgeSearchKind.CATEGORY).size();
         int topics = byKind.get(KnowledgeSearchKind.TOPIC).size();
@@ -140,6 +142,52 @@ public class KnowledgeSearchService {
                 categories + topics + questions, categories, topics, questions);
         return new KnowledgeSearchResult(query.normalizedKeyword(), SearchMode.KEYWORD.value(), terms,
                 filter == null ? "all" : filter.value(), currentPage, size, total, totalPages, counts, truncated, pageItems);
+    }
+
+    /** 仅对当前页条目批量读取正文，并保持原有相关度排序。 */
+    private List<KnowledgeSearchResult.Hit> attachQuestionBodies(List<KnowledgeSearchResult.Hit> hits, List<String> terms) {
+        List<Long> ids = hits.stream()
+                .filter(hit -> KnowledgeSearchKind.QUESTION.value().equals(hit.kind()))
+                .map(KnowledgeSearchResult.Hit::id).toList();
+        if (ids.isEmpty()) return hits;
+        Map<Long, String> bodies = repository.findQuestionBodies(ids);
+        return hits.stream().map(hit -> {
+            if (!KnowledgeSearchKind.QUESTION.value().equals(hit.kind())) return hit;
+            String text = EntryPlainTextExtractor.extract(bodies.getOrDefault(hit.id(), ""));
+            // 在原始字符串上定位，避免大小写转换改变 Unicode 字符偏移。
+            int first = -1;
+            for (String term : terms) {
+                if (first == 0) break;
+                int last = text.length() - term.length();
+                if (first > 0) last = Math.min(last, first - 1);
+                for (int i = 0; i <= last; i++) {
+                    if (text.regionMatches(true, i, term, 0, term.length())) {
+                        if (first < 0 || i < first) first = i;
+                        break;
+                    }
+                }
+            }
+            boolean answerMatch = first >= 0;
+            String preview = hit.summary() == null ? "" : hit.summary();
+            if (answerMatch) {
+                int length = text.codePointCount(0, text.length());
+                int position = text.codePointCount(0, first);
+                int start = Math.max(0, Math.min(position - 35, length - EXCERPT_LENGTH));
+                int end = Math.min(length, start + EXCERPT_LENGTH);
+                preview = (start > 0 ? "…" : "")
+                        + text.substring(text.offsetByCodePoints(0, start), text.offsetByCodePoints(0, end))
+                        + (end < length ? "…" : "");
+            } else if (preview.isBlank() && !text.isEmpty()) {
+                // 未填写摘要时保留正文开头预览，但不标记为正文命中。
+                int length = text.codePointCount(0, text.length());
+                int end = Math.min(length, EXCERPT_LENGTH);
+                preview = text.substring(0, text.offsetByCodePoints(0, end))
+                        + (end < length ? "…" : "");
+            }
+            return new KnowledgeSearchResult.Hit(hit.kind(), hit.id(), hit.title(), preview,
+                    hit.breadcrumb(), answerMatch, hit.score(), hit.entryType(), hit.summary(),
+                    hit.starred(), hit.pinned(), hit.tags());
+        }).toList();
     }
 
     private List<KnowledgeSearchResult.Hit> attachTags(List<KnowledgeSearchResult.Hit> hits) {
@@ -176,6 +224,28 @@ public class KnowledgeSearchService {
         return new KnowledgeSearchResult.Hit(candidate.kind().value(), candidate.id(), title,
                 preview, breadcrumb, false, EXACT_MATCH_SCORE,
                 candidate.entryType(), summary, candidate.starred(), candidate.pinned(), List.of());
+    }
+
+    private static KnowledgeSearchResult.Hit toRankedHit(KnowledgeSearchCandidate candidate, List<String> terms) {
+        // 相关度分数只依赖标题，延迟读取正文不会改变候选排序。
+        if (candidate.kind() == KnowledgeSearchKind.QUESTION) {
+            String title = EntryPlainTextExtractor.extract(candidate.title());
+            String heading = title.toLowerCase(Locale.ROOT);
+            String summary = EntryPlainTextExtractor.extractNullable(candidate.summary());
+            int score = 0;
+            for (String term : terms) {
+                if (heading.equals(term)) score += 120;
+                else if (heading.startsWith(term)) score += 90;
+                else if (heading.contains(term)) score += 65;
+                else score += 20;
+            }
+            String breadcrumb = candidate.breadcrumb() == null || candidate.breadcrumb().isBlank()
+                    ? defaultBreadcrumb(candidate.kind()) : candidate.breadcrumb();
+            return new KnowledgeSearchResult.Hit(candidate.kind().value(), candidate.id(), title,
+                    "", breadcrumb, false, score, candidate.entryType(), summary,
+                    candidate.starred(), candidate.pinned(), List.of());
+        }
+        return toHit(candidate, terms);
     }
 
     private static KnowledgeSearchResult.Hit toHit(KnowledgeSearchCandidate candidate, List<String> terms) {

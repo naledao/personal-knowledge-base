@@ -20,7 +20,7 @@ class KnowledgeSearchMapperSqlTests {
             assertThat(sql).contains("q.question_plain_text LIKE #{p}");
             assertThat(sql).contains("q.summary_plain_text LIKE #{p}");
             assertThat(sql).contains("q.answer_plain_text LIKE #{p}");
-            assertThat(sql).contains("LOCATE(#{lead}, q.answer_plain_text)");
+            assertThat(sql).contains("NULL AS body, 0 AS bodyOffset, 0 AS bodyLength").doesNotContain("LOCATE(", "SUBSTRING(", "CHAR_LENGTH(");
             assertThat(sql).doesNotContain("q.answer_text");
         }
     }
@@ -30,6 +30,13 @@ class KnowledgeSearchMapperSqlTests {
         String sql = selectSql("findQuestionById", long.class);
         assertThat(sql).contains("q.answer_plain_text");
         assertThat(sql).doesNotContain("q.answer_text");
+    }
+
+    @Test
+    void batchBodyQueryUsesBoundIdsAndPlainText() throws Exception {
+        assertThat(selectSql("findQuestionBodies", List.class))
+                .contains("q.answer_plain_text AS body", "collection='ids'", "#{id}")
+                .doesNotContain("q.answer_text", "LOCATE(", "SUBSTRING(", "${");
     }
 
     private String selectSql(String methodName, Class<?>... parameterTypes) throws Exception {

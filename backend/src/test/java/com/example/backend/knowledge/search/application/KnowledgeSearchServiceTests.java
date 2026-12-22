@@ -1,6 +1,7 @@
 package com.example.backend.knowledge.search.application;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ class KnowledgeSearchServiceTests {
         when(repository.search(eq(KnowledgeSearchKind.CATEGORY), anyList(), anyString(), anyInt())).thenReturn(List.of(
                 candidate(KnowledgeSearchKind.CATEGORY, 3, "Redis", "")));
 
+        when(repository.findQuestionBodies(List.of(2L, 1L))).thenReturn(Map.of(1L, "Redis 可以用互斥锁解决"));
         KnowledgeSearchResult result = service.search("redis", null, 1, 10);
 
         assertThat(result.mode()).isEqualTo("keyword");
@@ -74,7 +76,68 @@ class KnowledgeSearchServiceTests {
         List<KnowledgeSearchCandidate> many = java.util.stream.LongStream.rangeClosed(1, KnowledgeSearchService.CANDIDATE_LIMIT)
                 .mapToObj(id -> candidate(KnowledgeSearchKind.QUESTION, id, "a" + id, null)).toList();
         when(repository.search(eq(KnowledgeSearchKind.QUESTION), anyList(), anyString(), anyInt())).thenReturn(many);
-        assertThat(service.search("a", "all", 1, 10).truncated()).isTrue();
+        KnowledgeSearchResult result = service.search("a", "all", 1, 10);
+        assertThat(result.truncated()).isTrue();
+        assertThat(result.total()).isEqualTo(500);
+        assertThat(result.counts().question()).isEqualTo(500);
+        verify(repository).findQuestionBodies(java.util.stream.LongStream.rangeClosed(1, 10).boxed().toList());
+    }
+
+    @Test
+    void skipsBodyLookupWhenPageContainsNoQuestions() {
+        assertThat(service.search("redis", "all", 1, 10).items()).isEmpty();
+        verify(repository, never()).findQuestionBodies(anyList());
+        when(repository.search(eq(KnowledgeSearchKind.CATEGORY), anyList(), anyString(), anyInt()))
+                .thenReturn(List.of(candidate(KnowledgeSearchKind.CATEGORY, 1, "Redis", "分类")));
+        service.search("redis", "category", 1, 10);
+        verify(repository, never()).findQuestionBodies(anyList());
+    }
+
+    @Test
+    void loadsOnlyCurrentPageAndPreservesOrderWithMissingAndUnmatchedBodies() {
+        when(repository.search(eq(KnowledgeSearchKind.QUESTION), anyList(), anyString(), anyInt()))
+                .thenReturn(List.of(
+                        candidate(KnowledgeSearchKind.QUESTION, 1, "Redis", null),
+                        new KnowledgeSearchCandidate(KnowledgeSearchKind.QUESTION, 2, "Redis A", null, 0, 0, null, null, "删除后的摘要", false, false),
+                        new KnowledgeSearchCandidate(KnowledgeSearchKind.QUESTION, 3, "Redis B", null, 0, 0, null, null, "题干命中摘要", false, false),
+                        new KnowledgeSearchCandidate(KnowledgeSearchKind.QUESTION, 4, "其他条目", null, 0, 0, null, null, "Redis 摘要命中", false, false),
+                        candidate(KnowledgeSearchKind.QUESTION, 5, "其他条目", null)));
+        Map<Long, String> bodies = new java.util.LinkedHashMap<>();
+        bodies.put(4L, "无匹配正文");
+        bodies.put(3L, "无匹配正文");
+        when(repository.findQuestionBodies(List.of(4L, 5L))).thenReturn(bodies);
+        KnowledgeSearchResult result = service.search("redis", "question", 2, 3);
+        verify(repository).findQuestionBodies(List.of(4L, 5L));
+        when(repository.findQuestionBodies(List.of(1L, 2L, 3L, 4L))).thenReturn(bodies);
+        result = service.search("redis", "question", 1, 4);
+        verify(repository).findQuestionBodies(List.of(1L, 2L, 3L, 4L));
+        assertThat(result.items()).extracting(KnowledgeSearchResult.Hit::id).containsExactly(1L, 2L, 3L, 4L);
+        assertThat(result.items().subList(1, 4)).extracting(KnowledgeSearchResult.Hit::excerpt)
+                .containsExactly("删除后的摘要", "题干命中摘要", "Redis 摘要命中");
+        assertThat(result.items()).noneMatch(KnowledgeSearchResult.Hit::answerMatch);
+        assertThat(result.total()).isEqualTo(5);
+    }
+
+    @Test
+    void titleOnlyMatchWithoutSummaryFallsBackToBodyPreview() {
+        when(repository.search(eq(KnowledgeSearchKind.QUESTION), anyList(), anyString(), anyInt()))
+                .thenReturn(List.of(candidate(KnowledgeSearchKind.QUESTION, 1, "Redis", null)));
+        String emoji = new String(Character.toChars(0x1F600));
+        when(repository.findQuestionBodies(List.of(1L))).thenReturn(Map.of(1L, emoji.repeat(200)));
+        KnowledgeSearchResult.Hit hit = service.search("redis", "question", 1, 10).items().get(0);
+        assertThat(hit.answerMatch()).isFalse();
+        assertThat(hit.excerpt()).isEqualTo(emoji.repeat(KnowledgeSearchService.EXCERPT_LENGTH) + "…");
+    }
+
+    @Test
+    void excerptUsesUnicodeCodePoints() {
+        when(repository.search(eq(KnowledgeSearchKind.QUESTION), anyList(), anyString(), anyInt()))
+                .thenReturn(List.of(candidate(KnowledgeSearchKind.QUESTION, 1, "条目", null)));
+        String emoji = new String(Character.toChars(0x1F600));
+        when(repository.findQuestionBodies(List.of(1L)))
+                .thenReturn(Map.of(1L, emoji.repeat(80) + "Redis" + emoji.repeat(180)));
+        String excerpt = service.search("redis", "question", 1, 10).items().get(0).excerpt();
+        assertThat(excerpt).isEqualTo("…" + emoji.repeat(35) + "Redis" + emoji.repeat(120) + "…");
     }
 
     @Test
@@ -168,7 +231,9 @@ class KnowledgeSearchServiceTests {
         String htmlBody = "<!DOCTYPE html><html><head><style>body{font-size:14px;}</style></head><body><p>Redis 支持 RDB 与 AOF 持久化。</p><script>const fn = function(){};</script></body></html>";
         when(repository.search(eq(KnowledgeSearchKind.QUESTION), anyList(), anyString(), anyInt())).thenReturn(List.of(
                 candidate(KnowledgeSearchKind.QUESTION, 1, "普通条目", "正文提及 Redis"),
-                candidate(KnowledgeSearchKind.QUESTION, 2, htmlTitle, htmlBody)));
+                candidate(KnowledgeSearchKind.QUESTION, 2, htmlTitle, null)));
+        when(repository.findQuestionBodies(List.of(2L, 1L)))
+                .thenReturn(Map.of(1L, "正文提及 Redis", 2L, htmlBody));
 
         KnowledgeSearchResult result = service.search("redis", "all", 1, 10);
 
@@ -204,6 +269,7 @@ class KnowledgeSearchServiceTests {
                 KnowledgeSearchKind.QUESTION, 1, "条目", html, 10, html.length() + 100, null);
         when(repository.search(eq(KnowledgeSearchKind.QUESTION), anyList(), anyString(), anyInt()))
                 .thenReturn(List.of(window));
+        when(repository.findQuestionBodies(List.of(1L))).thenReturn(Map.of(1L, html));
 
         KnowledgeSearchResult result = service.search("redis", "all", 1, 10);
 

@@ -75,6 +75,15 @@ class MyBatisKnowledgeSearchRepositoryTests {
     }
 
     @Test
+    void skipsBatchBodyQueryForNullOrEmptyIds() {
+        KnowledgeSearchMapper mapper = mock(KnowledgeSearchMapper.class);
+        MyBatisKnowledgeSearchRepository repository = new MyBatisKnowledgeSearchRepository(mapper);
+        assertThat(repository.findQuestionBodies(null)).isEmpty();
+        assertThat(repository.findQuestionBodies(List.of())).isEmpty();
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
     void passesFullTextQueryAndEscapedPatternsToQuestionMapper() {
         KnowledgeSearchMapper mapper = mock(KnowledgeSearchMapper.class);
         when(mapper.searchQuestions(anyList(), any(), anyString(), anyInt())).thenReturn(List.of());

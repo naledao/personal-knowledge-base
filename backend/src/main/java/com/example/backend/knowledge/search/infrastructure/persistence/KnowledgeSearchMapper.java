@@ -28,11 +28,8 @@ public interface KnowledgeSearchMapper {
     String TOPIC_MATCH = "<where><foreach collection='patterns' item='p'>"
             + " AND (t.title LIKE #{p} ESCAPE '!' OR t.description LIKE #{p} ESCAPE '!')</foreach></where>";
 
-    /** 条目正文摘要窗口统一截取 answer_plain_text，彻底规避 LONGTEXT 原始 HTML 扫描与源码泄露。 */
-    String QUESTION_BODY =
-            "SUBSTRING(q.answer_plain_text, GREATEST(1, COALESCE(LOCATE(#{lead}, q.answer_plain_text), 0) - 60), 600) AS body, "
-            + "GREATEST(1, COALESCE(LOCATE(#{lead}, q.answer_plain_text), 0) - 60) AS bodyOffset, "
-            + "COALESCE(CHAR_LENGTH(q.answer_plain_text), 0) AS bodyLength";
+    /** 关键词候选仅返回轻量投影，正文在应用层分页后批量读取。 */
+    String QUESTION_BODY = "NULL AS body, 0 AS bodyOffset, 0 AS bodyLength";
     String QUESTION_META = ", q.entry_type AS entryType, COALESCE(q.summary_plain_text, q.summary) AS summary, q.starred AS starred, q.pinned AS pinned";
     /** 当存在满足 ngram 边界条件的关键词时，优先使用组合全文索引预过滤候选集。 */
     String QUESTION_FULLTEXT_FILTER =
@@ -102,6 +99,11 @@ public interface KnowledgeSearchMapper {
                                                              Boolean starred, int limit) {
         return searchQuestionsFiltered(patterns, null, lead, entryType, tag, starred, limit);
     }
+
+    /** 批量读取当前页条目的纯文本正文，不读取原始 HTML。 */
+    @Select("<script>SELECT q.id AS id, q.answer_plain_text AS body FROM knowledge_question q "
+            + "WHERE q.id IN <foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach></script>")
+    List<KnowledgeSearchRow> findQuestionBodies(@Param("ids") List<Long> ids);
 
     /** 按主键精确查询单条知识条目，返回纯文本题干、摘要与正文预览窗口。 */
     @Select("SELECT q.id AS id, COALESCE(q.question_plain_text, q.question_text) AS title, "

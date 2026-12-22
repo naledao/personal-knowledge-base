@@ -5,6 +5,8 @@ import com.example.backend.knowledge.search.application.KnowledgeSearchKind;
 import com.example.backend.knowledge.search.application.KnowledgeSearchRepository;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -55,6 +57,17 @@ public class MyBatisKnowledgeSearchRepository implements KnowledgeSearchReposito
     public Optional<KnowledgeSearchCandidate> findQuestionById(long id) {
         KnowledgeSearchRow row = mapper.findQuestionById(id);
         return Optional.ofNullable(row).map(r -> r.toCandidate(KnowledgeSearchKind.QUESTION));
+    }
+
+    @Override
+    public Map<Long, String> findQuestionBodies(List<Long> ids) {
+        // 空页不生成 IN ()；正文为空时统一使用空串。
+        if (ids == null || ids.isEmpty()) return Map.of();
+        Map<Long, String> bodies = new HashMap<>();
+        for (KnowledgeSearchRow row : mapper.findQuestionBodies(ids)) {
+            bodies.put(row.getId(), row.getBody() == null ? "" : row.getBody());
+        }
+        return bodies;
     }
 
     static String escapeLike(String term) {
