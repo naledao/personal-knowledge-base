@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, loadRouteLocation } from 'vue-router'
 
 const isNativeAndroid = typeof navigator !== 'undefined' && navigator.userAgent.includes('KnowledgeInterviewAndroid/')
 const scrollPositions = new Map<string, { left: number; top: number }>()
@@ -48,5 +48,35 @@ router.afterEach((to) => {
   }
   document.title = `${String(to.meta.title ?? '个人知识库')} - 个人知识库`
 })
+
+// 首屏绘制后逐个预加载常用页面，仅加载组件模块，不挂载页面或请求业务数据。
+export function scheduleRoutePreload() {
+  const paths = ['/search', '/entries/1', '/categories/1', '/topics/1', '/', '/api-key', '/study-profiles', '/jianguoyun', '/database-backup']
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+  if (connection?.saveData || ['slow-2g', '2g'].includes(connection?.effectiveType ?? '')) return
+
+  function scheduleNext() {
+    if (!paths.length) return
+    const run = async () => {
+      const path = paths.shift()
+      if (!path) return
+      try {
+        await loadRouteLocation(router.resolve(path))
+      } catch {
+        // 预加载失败不影响正常导航，实际访问时仍可重新加载。
+      } finally {
+        scheduleNext()
+      }
+    }
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => { void run() })
+    } else {
+      window.setTimeout(() => { void run() }, 300)
+    }
+  }
+
+  // 双帧等待，避免与初始路由的首次绘制争抢执行时间。
+  requestAnimationFrame(() => requestAnimationFrame(scheduleNext))
+}
 
 export default router
