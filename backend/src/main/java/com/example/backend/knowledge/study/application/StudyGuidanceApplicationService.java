@@ -97,8 +97,9 @@ public class StudyGuidanceApplicationService {
      */
     @Transactional
     public String prepareQuizGuidance(String topic, String profileCode, String scopeSource, Boolean includeExistingHints) {
-        QuizPreparation preparation = prepareQuiz(topic, profileCode, scopeSource, includeExistingHints);
-        return renderQuizGuidance(preparation);
+        StudyProfile profile = resolveProfile(profileCode);
+        QuizPreparation preparation = prepareQuizForProfile(topic, profile, scopeSource, includeExistingHints);
+        return renderQuizGuidance(preparation, profile);
     }
 
     /**
@@ -106,7 +107,10 @@ public class StudyGuidanceApplicationService {
      */
     @Transactional
     public QuizPreparation prepareQuiz(String topic, String profileCode, String scopeSource, Boolean includeExistingHints) {
-        StudyProfile profile = resolveProfile(profileCode);
+        return prepareQuizForProfile(topic, resolveProfile(profileCode), scopeSource, includeExistingHints);
+    }
+
+    private QuizPreparation prepareQuizForProfile(String topic, StudyProfile profile, String scopeSource, Boolean includeExistingHints) {
         QuizScopeSource effectiveSource = (scopeSource == null || scopeSource.isBlank())
                 ? profile.scopeSource()
                 : QuizScopeSource.fromValue(scopeSource);
@@ -368,7 +372,7 @@ public class StudyGuidanceApplicationService {
         return preview + "（共 " + topics.size() + " 项）";
     }
 
-    private String renderQuizGuidance(QuizPreparation preparation) {
+    private String renderQuizGuidance(QuizPreparation preparation, StudyProfile quizProfile) {
         StringBuilder sb = new StringBuilder();
         sb.append("## 本次出题锁定参数\n\n");
         sb.append("- **生效学习画像**：").append(preparation.profileName())
@@ -398,14 +402,13 @@ public class StudyGuidanceApplicationService {
         }
 
         sb.append("\n").append(templateLoader.quizRulesTemplate()).append("\n");
-        var setupState = setupRepository.read();
-        String quizPhrasing = normalizeSetupText(setupState.quizPhrasingPreference());
+        String quizPhrasing = normalizeSetupText(quizProfile.quizPhrasingPreference());
         if (!quizPhrasing.isEmpty()) {
             sb.append("\n## 出题表述偏好（已配置）\n\n");
             sb.append("出题时请遵循以下表述偏好（仍须严格遵守绝不输出答案、解析或提示的红线）：\n\n");
             sb.append(quizPhrasing).append("\n");
         }
-        String postQuizAction = normalizeSetupText(setupState.postQuizAction());
+        String postQuizAction = normalizeSetupText(quizProfile.postQuizAction());
         if (!postQuizAction.isEmpty()) {
             sb.append("\n## 出题后动作（已配置）\n\n");
             sb.append("出题完成后请按以下动作执行（仍须严格遵守绝不输出答案、解析或提示的红线）：\n\n");
@@ -423,7 +426,7 @@ public class StudyGuidanceApplicationService {
         return sb.toString();
     }
 
-    /** 规范化全局设置中的可选文本，未配置或仅空白时返回空字符串。 */
+    /** 规范化画像设置中的可选文本，未配置或仅空白时返回空字符串。 */
     private static String normalizeSetupText(String value) {
         return value == null ? "" : value.trim();
     }

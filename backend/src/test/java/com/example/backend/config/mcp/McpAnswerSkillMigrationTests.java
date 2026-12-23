@@ -30,7 +30,7 @@ class McpAnswerSkillMigrationTests {
                              WHERE scope_key='knowledge-base'
                             """);
                 }
-                Flyway.configure().dataSource(upgradeJdbc, "root", password).load().migrate();
+                Flyway.configure().dataSource(upgradeJdbc, "root", password).target("17").load().migrate();
                 try (var db = DriverManager.getConnection(upgradeJdbc, "root", password);
                         var sql = db.createStatement();
                         var result = sql.executeQuery("SELECT * FROM knowledge_mcp_setup")) {

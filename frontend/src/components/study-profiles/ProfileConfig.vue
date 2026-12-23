@@ -9,9 +9,11 @@ const scopeSource = defineModel<QuizScopeSource>('scopeSource', { required: true
 const topicsText = defineModel<string>('topicsText', { required: true })
 const techStackRule = defineModel<string>('techStackRule', { required: true })
 const explainStyleRule = defineModel<string>('explainStyleRule', { required: true })
+const quizPhrasingPreference = defineModel<string>('quizPhrasingPreference', { required: true })
+const postQuizAction = defineModel<string>('postQuizAction', { required: true })
 defineProps<{ isCreating: boolean; saving: boolean; parsedTopics: string[]; scopeOptions: { value: QuizScopeSource; label: string }[] }>()
-const emit = defineEmits<{ save: []; help: [key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule'] }>()
-const openHelp = (key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule') => emit('help', key)
+const emit = defineEmits<{ save: []; help: [key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule' | 'quizPhrasingPreference' | 'postQuizAction'] }>()
+const openHelp = (key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule' | 'quizPhrasingPreference' | 'postQuizAction') => emit('help', key)
 </script>
 <template>
 <form class="profile-editor" @submit.prevent="emit('save')">
@@ -95,6 +97,21 @@ const openHelp = (key: 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule
               rows="2"
               placeholder="可选"
             />
+          </div>
+
+          <div class="field">
+            <div class="label-with-help">
+              <label for="quiz-phrasing-textarea">出题表述偏好</label>
+              <HelpButton size="sm" label="查看出题表述偏好说明" @click="openHelp('quizPhrasingPreference')" />
+            </div>
+            <textarea id="quiz-phrasing-textarea" v-model="quizPhrasingPreference" rows="3" maxlength="4000" />
+          </div>
+          <div class="field">
+            <div class="label-with-help">
+              <label for="post-quiz-action-textarea">出题后动作</label>
+              <HelpButton size="sm" label="查看出题后动作说明" @click="openHelp('postQuizAction')" />
+            </div>
+            <textarea id="post-quiz-action-textarea" v-model="postQuizAction" rows="3" maxlength="4000" />
           </div>
 
           <div class="editor-footer">

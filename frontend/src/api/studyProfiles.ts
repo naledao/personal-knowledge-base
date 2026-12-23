@@ -13,6 +13,8 @@ export interface StudyProfileDetail {
   topics: string[]
   techStackRule: string
   explainStyleRule: string
+  quizPhrasingPreference: string
+  postQuizAction: string
 }
 
 /** 保存或更新学习画像请求体。 */
@@ -43,6 +45,8 @@ export interface SaveStudyProfileRequest {
   topics: string[]
   techStackRule: string
   explainStyleRule: string
+  quizPhrasingPreference: string
+  postQuizAction: string
 }
 
 interface ProblemDetailBody {

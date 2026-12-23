@@ -20,18 +20,10 @@ import {
   type StudyProfileDetail,
   type StudyScopeWeightSummary,
 } from '../api/studyProfiles'
-import {
-  extractMcpSetupError,
-  getPostQuizActionSettings,
-  getQuizPhrasingPreferenceSettings,
-  updatePostQuizActionSettings,
-  updateQuizPhrasingPreferenceSettings,
-} from '../api/mcpSetup'
 import '../components/study-profiles/workspace.css'
 import ProfileSwitch from '../components/study-profiles/ProfileSwitch.vue'
 import ProfileConfig from '../components/study-profiles/ProfileConfig.vue'
 import ProfileWeights from '../components/study-profiles/ProfileWeights.vue'
-import GlobalSetting from '../components/study-profiles/GlobalSetting.vue'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
 
@@ -92,18 +84,18 @@ const HELP_CONTENT: Record<HelpKey, { title: string; items: string[] }> = {
     ],
   },
   postQuizAction: {
-    title: '出题后动作（全局 MCP 设置）',
+    title: '出题后动作',
     items: [
       '用于告诉 AI 在通过 prepare_quiz_question 或 quiz_question 完成出题后要执行的后续动作。',
-      '该配置属于全局 MCP 设置，所有学习画像共用一份，与对话中的「我要设置」实时同步。',
+      '随当前画像保存，与对话中的「我要设置」实时同步。',
       '留空表示无额外动作（保持默认只出题行为）；最多支持 4000 字符，且仍须遵守绝不输出答案的红线。',
     ],
   },
   quizPhrasingPreference: {
-    title: '出题表述偏好（全局 MCP 设置）',
+    title: '出题表述偏好',
     items: [
       '用于告诉 AI 在通过 prepare_quiz_question 或 quiz_question 出题时的语气、题干表达风格或表述习惯。',
-      '该配置属于全局 MCP 设置，所有学习画像共用一份，与对话中的「我要设置」实时同步。',
+      '随当前画像保存，与对话中的「我要设置」实时同步。',
       '留空表示无额外偏好（按默认出题规范执行）；最多支持 4000 字符，且仍须遵守绝不输出答案的红线。',
     ],
   },
@@ -115,7 +107,6 @@ const SCOPE_OPTIONS: { value: QuizScopeSource; label: string }[] = [
   { value: 'kb_topic', label: '知识库专题 (kb_topic)' },
 ]
 
-const activeTab = ref<'profiles' | 'global'>('profiles')
 const profiles = ref<StudyProfileDetail[]>([])
 const loading = ref(false)
 const saving = ref(false)
@@ -142,6 +133,8 @@ const form = reactive({
   topicsText: '',
   techStackRule: '',
   explainStyleRule: '',
+  quizPhrasingPreference: '',
+  postQuizAction: '',
 })
 
 const parsedTopics = computed(() => {
@@ -244,6 +237,8 @@ function fillForm(profile: StudyProfileDetail) {
   form.topicsText = profile.topics.join('\n')
   form.techStackRule = profile.techStackRule
   form.explainStyleRule = profile.explainStyleRule
+  form.quizPhrasingPreference = profile.quizPhrasingPreference ?? ''
+  form.postQuizAction = profile.postQuizAction ?? ''
   void loadScopeWeights(profile.profileCode, profile.scopeSource)
 }
 
@@ -264,6 +259,8 @@ function startCreate() {
   form.topicsText = ''
   form.techStackRule = ''
   form.explainStyleRule = ''
+  form.quizPhrasingPreference = ''
+  form.postQuizAction = ''
   weightSummary.value = null
   weightsError.value = ''
 }
@@ -310,6 +307,8 @@ async function handleSave() {
       topics: parsedTopics.value,
       techStackRule: form.techStackRule.trim(),
       explainStyleRule: form.explainStyleRule.trim(),
+      quizPhrasingPreference: form.quizPhrasingPreference.trim(),
+      postQuizAction: form.postQuizAction.trim(),
     })
     successMessage.value = `已保存画像「${saved.name}」。`
     await loadProfiles(saved.profileCode)
@@ -360,100 +359,8 @@ watch(
   },
 )
 
-const postQuizActionLoading = ref(false)
-const postQuizActionSaving = ref(false)
-const postQuizActionSaved = ref('')
-const postQuizActionDraft = ref('')
-const postQuizActionError = ref('')
-const postQuizActionSuccess = ref('')
-
-async function loadPostQuizAction() {
-  postQuizActionLoading.value = true
-  postQuizActionError.value = ''
-  try {
-    const res = await getPostQuizActionSettings()
-    postQuizActionSaved.value = res.postQuizAction ?? ''
-    postQuizActionDraft.value = res.postQuizAction ?? ''
-  } catch (err) {
-    postQuizActionError.value = extractMcpSetupError(err, '加载出题后动作设置失败。')
-  } finally {
-    postQuizActionLoading.value = false
-  }
-}
-
-async function handleSavePostQuizAction() {
-  postQuizActionError.value = ''
-  postQuizActionSuccess.value = ''
-  if (postQuizActionDraft.value.trim().length > 4000) {
-    postQuizActionError.value = '出题后动作不能超过 4000 字符。'
-    return
-  }
-  postQuizActionSaving.value = true
-  try {
-    const res = await updatePostQuizActionSettings(postQuizActionDraft.value)
-    postQuizActionSaved.value = res.postQuizAction ?? ''
-    postQuizActionDraft.value = res.postQuizAction ?? ''
-    postQuizActionSuccess.value = res.postQuizAction ? '已保存出题后动作设置。' : '已清空出题后动作设置。'
-  } catch (err) {
-    postQuizActionError.value = extractMcpSetupError(err, '保存出题后动作设置失败。')
-  } finally {
-    postQuizActionSaving.value = false
-  }
-}
-
-async function handleClearPostQuizAction() {
-  postQuizActionDraft.value = ''
-  await handleSavePostQuizAction()
-}
-
-const quizPhrasingLoading = ref(false)
-const quizPhrasingSaving = ref(false)
-const quizPhrasingSaved = ref('')
-const quizPhrasingDraft = ref('')
-const quizPhrasingError = ref('')
-const quizPhrasingSuccess = ref('')
-
-async function loadQuizPhrasingPreference() {
-  quizPhrasingLoading.value = true
-  quizPhrasingError.value = ''
-  try {
-    const res = await getQuizPhrasingPreferenceSettings()
-    quizPhrasingSaved.value = res.quizPhrasingPreference ?? ''
-    quizPhrasingDraft.value = res.quizPhrasingPreference ?? ''
-  } catch (err) {
-    quizPhrasingError.value = extractMcpSetupError(err, '加载出题表述偏好设置失败。')
-  } finally {
-    quizPhrasingLoading.value = false
-  }
-}
-
-async function handleSaveQuizPhrasingPreference() {
-  quizPhrasingError.value = ''
-  quizPhrasingSuccess.value = ''
-  if (quizPhrasingDraft.value.trim().length > 4000) {
-    quizPhrasingError.value = '出题表述偏好不能超过 4000 字符。'
-    return
-  }
-  quizPhrasingSaving.value = true
-  try {
-    const res = await updateQuizPhrasingPreferenceSettings(quizPhrasingDraft.value)
-    quizPhrasingSaved.value = res.quizPhrasingPreference ?? ''
-    quizPhrasingDraft.value = res.quizPhrasingPreference ?? ''
-    quizPhrasingSuccess.value = res.quizPhrasingPreference ? '已保存出题表述偏好设置。' : '已清空出题表述偏好设置。'
-  } catch (err) {
-    quizPhrasingError.value = extractMcpSetupError(err, '保存出题表述偏好设置失败。')
-  } finally {
-    quizPhrasingSaving.value = false
-  }
-}
-
-async function handleClearQuizPhrasingPreference() {
-  quizPhrasingDraft.value = ''
-  await handleSaveQuizPhrasingPreference()
-}
-
 async function refreshAll() {
-  await Promise.all([loadProfiles(), loadQuizPhrasingPreference(), loadPostQuizAction()])
+  await loadProfiles()
 }
 
 onMounted(() => {
@@ -467,14 +374,10 @@ onMounted(() => {
       <div class="head-title"><span class="brand-badge" aria-hidden="true"><SlidersHorizontal :size="21" /></span><div class="title-row"><h1 id="study-page-title">学习与出题画像</h1><HelpButton label="查看学习画像说明" @click="openHelp('overview')" /></div></div>
       <div class="head-actions">
         <button type="button" class="ghost-btn" :disabled="loading" @click="refreshAll()"><RefreshCw :size="15" :class="{ 'is-spin': loading }" />刷新</button>
-        <button v-if="activeTab === 'profiles'" type="button" class="ghost-btn" @click="startCreate"><Plus :size="15" />新建画像</button>
+        <button type="button" class="ghost-btn" @click="startCreate"><Plus :size="15" />新建画像</button>
       </div>
     </header>
-    <nav class="study-tabs" aria-label="学习画像设置分类">
-      <button type="button" :class="{ 'is-active': activeTab === 'profiles' }" :aria-pressed="activeTab === 'profiles'" @click="activeTab = 'profiles'">画像</button>
-      <button type="button" :class="{ 'is-active': activeTab === 'global' }" :aria-pressed="activeTab === 'global'" @click="activeTab = 'global'">全局设置</button>
-    </nav>
-    <div v-show="activeTab === 'profiles'" class="study-card">
+    <div class="study-card">
       <div v-if="loading && profiles.length === 0 && !isCreating" class="loading-box"><LoaderCircle :size="20" class="is-spin" />正在加载学习画像…</div>
       <div v-else-if="profiles.length === 0 && !isCreating" class="profile-empty">
         <div v-if="errorMessage" class="banner is-error" role="alert"><AlertCircle :size="17" />{{ errorMessage }}</div>
@@ -488,7 +391,7 @@ onMounted(() => {
         <ProfileSwitch :profiles="profiles" :selected-code="selectedCode" :is-creating="isCreating" :acting-code="actingCode" @select="selectProfile" @set-default="handleSetDefault" @remove="handleDelete" />
         <div class="study-layout">
           <div class="config-column">
-            <ProfileConfig v-model:profile-code="form.profileCode" v-model:name="form.name" v-model:is-default="form.isDefault" v-model:scope-source="form.scopeSource" v-model:topics-text="form.topicsText" v-model:tech-stack-rule="form.techStackRule" v-model:explain-style-rule="form.explainStyleRule" :is-creating="isCreating" :saving="saving" :parsed-topics="parsedTopics" :scope-options="SCOPE_OPTIONS" @save="handleSave" @help="openHelp" />
+            <ProfileConfig v-model:profile-code="form.profileCode" v-model:name="form.name" v-model:is-default="form.isDefault" v-model:scope-source="form.scopeSource" v-model:topics-text="form.topicsText" v-model:tech-stack-rule="form.techStackRule" v-model:explain-style-rule="form.explainStyleRule" v-model:quiz-phrasing-preference="form.quizPhrasingPreference" v-model:post-quiz-action="form.postQuizAction" :is-creating="isCreating" :saving="saving" :parsed-topics="parsedTopics" :scope-options="SCOPE_OPTIONS" @save="handleSave" @help="openHelp" />
             <div v-if="successMessage" class="banner is-success" role="status"><CheckCircle2 :size="17" />{{ successMessage }}</div>
             <div v-if="errorMessage" class="banner is-error" role="alert"><AlertCircle :size="17" />{{ errorMessage }}</div>
           </div>
@@ -496,10 +399,6 @@ onMounted(() => {
           <section v-else class="weight-card"><h2 class="panel-title">出题权重分布</h2><div class="weight-empty">暂无权重数据</div></section>
         </div>
       </template>
-    </div>
-    <div v-show="activeTab === 'global'" class="study-card global-layout">
-      <GlobalSetting v-model="quizPhrasingDraft" title="出题表述偏好" field-id="quiz-phrasing-textarea" :loading="quizPhrasingLoading" :saving="quizPhrasingSaving" :saved="quizPhrasingSaved" :error="quizPhrasingError" :success="quizPhrasingSuccess" placeholder="留空表示无额外偏好" primary @save="handleSaveQuizPhrasingPreference" @clear="handleClearQuizPhrasingPreference" @help="openHelp('quizPhrasingPreference')" />
-      <GlobalSetting v-model="postQuizActionDraft" title="出题后动作" field-id="post-quiz-action-textarea" :loading="postQuizActionLoading" :saving="postQuizActionSaving" :saved="postQuizActionSaved" :error="postQuizActionError" :success="postQuizActionSuccess" placeholder="留空表示无额外动作" @save="handleSavePostQuizAction" @clear="handleClearPostQuizAction" @help="openHelp('postQuizAction')" />
     </div>
     <HelpModal v-model:open="helpOpen" :title="activeHelp?.title ?? ''"><ul v-if="activeHelp" class="study-profile-help-list"><li v-for="(line, idx) in activeHelp.items" :key="idx">{{ line }}</li></ul></HelpModal>
   </section>

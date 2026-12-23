@@ -40,7 +40,7 @@ class McpApiKeyAuthenticationFilterTests {
 
     @Test
     void knowledgeApisRequireValidKey() throws Exception {
-        for (String path : new String[] {"/api/categories", "/api/categories/4", "/api/topics", "/api/topics/9", "/api/questions", "/api/questions/7", "/api/questions/7/neighbors", "/api/search", "/api/search/hot-keywords", "/api/questions/random", "/api/tags", "/api/questions/7/star", "/api/questions/7/pin", "/api/knowledge/questions/7/star", "/api/jianguoyun/auth/status", "/api/jianguoyun/auth/config", "/api/jianguoyun/auth/test", "/api/study-profiles", "/api/mcp-setup/post-quiz-action", "/api/mcp-setup/quiz-phrasing-preference"}) {
+        for (String path : new String[] {"/api/categories", "/api/categories/4", "/api/topics", "/api/topics/9", "/api/questions", "/api/questions/7", "/api/questions/7/neighbors", "/api/search", "/api/search/hot-keywords", "/api/questions/random", "/api/tags", "/api/questions/7/star", "/api/questions/7/pin", "/api/knowledge/questions/7/star", "/api/jianguoyun/auth/status", "/api/jianguoyun/auth/config", "/api/jianguoyun/auth/test", "/api/study-profiles"}) {
             MockHttpServletRequest missing = new MockHttpServletRequest("GET", path);
             missing.setServletPath(path);
             MockHttpServletResponse denied = new MockHttpServletResponse();

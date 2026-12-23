@@ -137,7 +137,8 @@ class KnowledgeStudyGuidanceToolsTests {
 
         KnowledgeStudyGuidanceTools configuredTools = createTools(categoryRepo, topicRepo, searchService,
                 "出题完成后请调用通知工具发送题目摘要给用户", "请用简洁干练的面试官口吻直接提问");
-        String withAction = configuredTools.prepareQuizQuestion("Redis", null, null, false);
+        String withAction = configuredTools.prepareQuizQuestion("Redis", "java-fullstack-interview", null, false);
+        assertThat(configuredTools.prepareQuizQuestion("Redis", null, null, false)).isEqualTo(withAction);
         assertThat(withAction).contains(
                 "## 出题表述偏好（已配置）", "请用简洁干练的面试官口吻直接提问",
                 "## 出题后动作（已配置）", "出题完成后请调用通知工具发送题目摘要给用户", "绝不输出任何答案");
@@ -156,11 +157,21 @@ class KnowledgeStudyGuidanceToolsTests {
             KnowledgeSearchService searchService,
             String postQuizAction,
             String quizPhrasingPreference) {
-        ConfigStudyProfileRepository profileRepo = new ConfigStudyProfileRepository(new StudyGuidanceProperties());
+        var configRepo = new ConfigStudyProfileRepository(new StudyGuidanceProperties());
+        var profileRepo = org.mockito.Mockito.mock(com.example.backend.knowledge.study.domain.repository.StudyProfileRepository.class);
+        var original = configRepo.findDefault();
+        var configured = new com.example.backend.knowledge.study.domain.model.StudyProfile(original.profileCode(), original.name(), true,
+                original.scopeSource(), original.topics(), original.techStackRule(), original.explainStyleRule(), quizPhrasingPreference, postQuizAction);
+        org.mockito.Mockito.when(profileRepo.findDefault()).thenReturn(configured);
+        org.mockito.Mockito.when(profileRepo.findAll()).thenReturn(configRepo.findAll());
+        org.mockito.Mockito.when(profileRepo.findByCode(org.mockito.ArgumentMatchers.anyString())).thenAnswer(inv -> {
+            String code = inv.getArgument(0);
+            return configured.profileCode().equalsIgnoreCase(code) ? java.util.Optional.of(configured) : configRepo.findByCode(code);
+        });
         var setup = org.mockito.Mockito.mock(com.example.backend.knowledge.setup.domain.McpSetupRepository.class);
         org.mockito.Mockito.when(setup.read()).thenReturn(
                 new com.example.backend.knowledge.setup.domain.McpSetupState(
-                        0, 1, 1L, null, null, null, "eli5", "standard", null, null, postQuizAction, quizPhrasingPreference));
+                        0, 1, 1L, null, null, null, "eli5", "standard", null, null));
         StudyGuidanceApplicationService appService = new StudyGuidanceApplicationService(
                 profileRepo, drawDomainService, templateLoader, categoryRepo, topicRepo, searchService,
                 testAnswerSkills(), setup);

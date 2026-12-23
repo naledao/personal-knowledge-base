@@ -160,7 +160,7 @@ cd backend
 
 「知识库整理偏好」也能在对话里独立设置，例如默认的分类、专题、条目类型或标签。默认整理原题、最终解析和独立追问，入库前先查重、写后读回核对，正文多行代码使用浅色 IDE 风格卡片。清空自定义会恢复这些默认值；本次明确指定的要求优先，但不能放宽知识库的写入和格式校验。
 
-「出题表述偏好」（`quizPhrasingPreference`）与「出题后动作」（`postQuizAction`）均为全局 MCP 设置，分别用于控制 AI 通过 `prepare_quiz_question` 或 `quiz_question` 出题时的表述风格以及出题完成后的后续动作。两者留空时均无额外约束或动作，支持通过对话「我要设置」或在 Web 端「学习画像」页面（`/study-profiles`）的「全局设置」页签直接查看和编辑，且始终遵守绝不输出答案的红线。
+「出题表述偏好」（`quizPhrasingPreference`）与「出题后动作」（`postQuizAction`）均为学习画像独立设置，分别用于控制 AI 通过 `prepare_quiz_question` 或 `quiz_question` 出题时的表述风格以及出题完成后的后续动作。两者留空时均无额外约束或动作，支持通过对话「我要设置」或在 Web 端「学习画像」页面（`/study-profiles`）选择对应画像后直接查看和编辑，且始终遵守绝不输出答案的红线。
 
 项目基于 Spring AI 提供 MCP Server，允许兼容 MCP 的 AI 客户端调用知识库相关工具。
 
