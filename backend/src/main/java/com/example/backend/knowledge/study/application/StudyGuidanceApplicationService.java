@@ -110,6 +110,7 @@ public class StudyGuidanceApplicationService {
         return prepareQuizForProfile(topic, resolveProfile(profileCode), scopeSource, includeExistingHints);
     }
 
+    /** 使用已解析的画像准备出题参数，保证抽题与引导文本使用同一份配置。 */
     private QuizPreparation prepareQuizForProfile(String topic, StudyProfile profile, String scopeSource, Boolean includeExistingHints) {
         QuizScopeSource effectiveSource = (scopeSource == null || scopeSource.isBlank())
                 ? profile.scopeSource()
