@@ -200,3 +200,22 @@ Android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 项目同时提供 `Android/run-android.ps1`，用于 Windows 下的模拟器启动与应用运行，使用前需准备脚本要求的 Android SDK 和 AVD 环境。
+
+### 可选 Elasticsearch + Ollama 混合搜索
+
+默认关闭，不影响原有 `search_knowledge` 工具。启用前准备 Elasticsearch 9.x（安装对应版本 IK 分词插件）及 Ollama，并执行 `ollama pull embeddinggemma`。
+
+| 环境变量 | 默认值 |
+| --- | --- |
+| SEARCH_HYBRID_ENABLED | false |
+| SEARCH_HYBRID_ES_URL | http://127.0.0.1:9200 |
+| SEARCH_HYBRID_ES_INDEX | knowledge-questions |
+| SEARCH_HYBRID_OLLAMA_BASE_URL | http://127.0.0.1:11434 |
+| SEARCH_HYBRID_OLLAMA_MODEL | embeddinggemma |
+| SEARCH_HYBRID_OLLAMA_DIMENSIONS | 768 |
+| SEARCH_HYBRID_OLLAMA_QUERY_PREFIX | task: search result \| query: |
+| SEARCH_HYBRID_OLLAMA_DOCUMENT_PREFIX | title: none \| text: |
+
+启用后注册 `search_similar_questions`，通过 RRF 融合关键词与向量检索，最多返回六条知识条目。Ollama 异常时降级为 ES 关键词检索，ES 异常时降级为 MySQL 全文检索。
+
+首次调用 `backup_database` 时异步建立索引，后续按内容哈希差异同步；同步不依赖坚果云备份成功。修改向量维度时需使用新索引名称并重新同步。ES 与 Ollama 应部署在可信网络内，不直接暴露到公网。

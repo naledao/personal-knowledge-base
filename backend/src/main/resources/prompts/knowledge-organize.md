@@ -34,12 +34,12 @@
 ## 整理与写入流程
 
 1. 先通读原始材料，拆分出所属领域、专题、各条目的类型（`note`/`guide`/`cheatsheet`/`qa`）、摘要与标签；不要为单篇笔记随意新建过多零散分类或专题。
-2. 写入前先调用 `search_knowledge`、`list_knowledge_categories`、`list_knowledge_tags`，优先复用已有分类、专题和标签。
+2. 写入前先调用 `search_knowledge`、`list_knowledge_categories`、`list_knowledge_tags`，优先复用已有分类、专题和标签。若 `search_similar_questions` 工具可用，同时使用自然语言相似检索辅助去重。
 3. 对选定分类调用 `list_knowledge_topics(categoryId)`；对选定专题调用 `list_knowledge_questions(topicId)` 避免重复录入。
 4. 写入顺序必须是 `Category → Topic → Entry（create_knowledge_question）`，使用实际返回的 ID 建立关联，不允许猜测 ID。
 5. 更新或删除已有条目时，先判断是否会覆盖原有有价值内容，必要时征得用户确认；更新时 `tags` 仅在确实需要变更标签时传入。发现重复或近义标签时用 `merge_knowledge_tags` 合并，标签改名用 `update_knowledge_tag`；仍被条目使用的标签无法用 `delete_knowledge_tag` 删除。
 6. 完成后核对创建和复用结果，汇报分类、专题、条目数量、类型分布及每条条目的标签（确认没有无标签条目）；不得声称未经验证的写入已经成功。
-7. 整理收尾：若本次确有写入（创建、更新或删除），在完成第 6 步核对并汇报之后，调用一次 `backup_database` 备份数据库；仅查询或没有任何写入时不要备份。该工具提交后立即返回，备份由服务端在后台串行执行，不要并发或重复调用，也不要等待或轮询备份结果；若提交被拒绝（未连接坚果云或排队已满）如实告知用户，不要循环重试，并在汇报中说明备份已提交。
+7. 整理收尾：若本次确有写入（创建、更新或删除），在完成第 6 步核对并汇报之后，调用一次 `backup_database` 备份数据库并触发可选的 ES 异步差异同步；仅查询或没有任何写入时不要备份。该工具提交后立即返回，备份由服务端在后台串行执行，不要并发或重复调用，也不要等待或轮询备份结果；若提交被拒绝（未连接坚果云或排队已满）如实告知用户，不要循环重试，并在汇报中说明备份已提交。
 
 ## 内容格式与正文展示规范（必须遵守）
 
