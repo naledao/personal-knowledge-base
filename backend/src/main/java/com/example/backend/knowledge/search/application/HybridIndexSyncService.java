@@ -93,8 +93,10 @@ public class HybridIndexSyncService {
         Map<Long, HybridQuestion> current = imported == null ? new HashMap<>() : imported;
         try {
             index.initialize();
-            if (imported == null) {
-                repository.findByIds(new ArrayList<>(pending.keySet())).forEach(q -> current.put(q.id(), q));
+            // 历史导入只补查首次正文快照缺失的 ID，避免并发新增题目被误删。
+            List<Long> missingIds = pending.keySet().stream().filter(id -> !current.containsKey(id)).toList();
+            if (!missingIds.isEmpty()) {
+                repository.findByIds(missingIds).forEach(q -> current.put(q.id(), q));
             }
         } catch (RuntimeException ex) {
             pending.forEach((id, recordId) -> fail(id, recordId, ex.toString()));

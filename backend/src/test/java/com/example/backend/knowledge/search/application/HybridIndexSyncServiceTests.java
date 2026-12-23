@@ -88,17 +88,36 @@ class HybridIndexSyncServiceTests {
         verify(index).refresh();
     }
 
-    @Test void manualImportReadsHistoricalQuestions() {
+    @Test void manualImportReadsHistoricalQuestionsWithoutExtraQueryWhenNoMissingIds() {
         when(repository.findAllContent()).thenReturn(List.of(question));
-        when(records.findPending()).thenReturn(List.of(new Pending(7, 1), new Pending(8, 2)));
+        when(records.findPending()).thenReturn(List.of(new Pending(7, 1)));
         service.importHistory();
         verify(records).insert(Map.of(1L, Operation.ADD));
         verify(index).upsert(eq(question.plainText()), any(), anyList());
         verify(repository).findAllContent();
         verify(repository, never()).findByIds(anyList());
-        verify(index).delete(2L);
+        verify(index, never()).delete(anyLong());
+        verify(records).complete(1L, 7L);
+    }
+
+    @Test void manualImportRechecksOnlyMissingIdsBeforeDeleting() {
+        HybridQuestion concurrentQuestion = new HybridQuestion(2, "new title", "summary", "answer");
+        when(repository.findAllContent()).thenReturn(List.of(question));
+        when(records.findPending()).thenReturn(List.of(new Pending(7, 1), new Pending(8, 2), new Pending(9, 3)));
+        when(repository.findByIds(List.of(2L, 3L))).thenReturn(List.of(concurrentQuestion));
+        when(embedding.contentHash(concurrentQuestion.plainText())).thenReturn("new hash");
+        when(embedding.document(concurrentQuestion.plainText().embeddingText())).thenReturn(List.of(1.0));
+        service.importHistory();
+        verify(repository).findAllContent();
+        verify(repository).findByIds(List.of(2L, 3L));
+        verifyNoMoreInteractions(repository);
+        verify(index).upsert(eq(question.plainText()), any(), anyList());
+        verify(index).upsert(concurrentQuestion.plainText(), "new hash", List.of(1.0));
+        verify(index, never()).delete(2L);
+        verify(index).delete(3L);
         verify(records).complete(1L, 7L);
         verify(records).complete(2L, 8L);
+        verify(records).complete(3L, 9L);
     }
 
     @Test void manualImportProcessesPendingDeletesInEmptyDatabase() {
@@ -106,9 +125,19 @@ class HybridIndexSyncServiceTests {
         when(records.findPending()).thenReturn(List.of(new Pending(9, 2)));
         service.importHistory();
         verify(records, never()).insert(anyMap());
-        verify(repository, never()).findByIds(anyList());
+        verify(repository).findByIds(List.of(2L));
         verify(index).delete(2L);
         verify(index).refresh();
         verify(records).complete(2L, 9L);
+    }
+
+    @Test void manualImportKeepsPendingWhenMissingIdsQueryFails() {
+        when(repository.findAllContent()).thenReturn(List.of());
+        when(records.findPending()).thenReturn(List.of(new Pending(9, 2)));
+        when(repository.findByIds(List.of(2L))).thenThrow(new IllegalStateException("database unavailable"));
+        service.importHistory();
+        verify(index, never()).delete(anyLong());
+        verify(records, never()).complete(anyLong(), anyLong());
+        verify(records).fail(eq(2L), eq(9L), contains("database unavailable"));
     }
 }
