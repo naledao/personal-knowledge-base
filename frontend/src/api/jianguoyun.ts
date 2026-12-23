@@ -136,3 +136,15 @@ export async function backupDatabaseToJianguoyun(
   )
   return data
 }
+/** 提交 ES 历史题目导入，与坚果云连接状态无关。 */
+export interface HistoryImportSubmission {
+  status: string
+  pendingTasksAhead: number
+  submittedAt: string
+  message: string
+}
+
+export async function importEsHistory(): Promise<HistoryImportSubmission> {
+  const { data } = await client.post<HistoryImportSubmission>('/search/import-history')
+  return data
+}

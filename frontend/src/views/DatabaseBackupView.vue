@@ -15,6 +15,8 @@ import {
   backupDatabaseToJianguoyun,
   extractJianguoyunError,
   getJianguoyunStatus,
+  importEsHistory,
+  type HistoryImportSubmission,
   type JianguoyunAuthStatus,
   type JianguoyunDatabaseBackupResult,
 } from '../api/jianguoyun'
@@ -28,6 +30,25 @@ const errorMessage = ref('')
 const backupResult = ref<JianguoyunDatabaseBackupResult | null>(null)
 const customDirectory = ref('backups/database')
 const showHelpModal = ref(false)
+const showImportHelp = ref(false)
+const importingHistory = ref(false)
+const importResult = ref<HistoryImportSubmission | null>(null)
+const importError = ref('')
+
+// 导入独立于坚果云连接，仅在请求受理期间禁止重复提交。
+async function handleHistoryImport() {
+  if (importingHistory.value) return
+  importingHistory.value = true
+  importResult.value = null
+  importError.value = ''
+  try {
+    importResult.value = await importEsHistory()
+  } catch (err) {
+    importError.value = extractJianguoyunError(err, '历史题目导入提交失败，请稍后重试。')
+  } finally {
+    importingHistory.value = false
+  }
+}
 
 const targetBackupDirectory = computed(() => {
   const base = (status.value?.basePath || '/我的坚果云/knowledge-interview').replace(/\/+$/, '')
@@ -179,6 +200,45 @@ onMounted(() => {
       </div>
     </div>
 
+    <div class="backup-card">
+      <header class="card-head">
+        <div class="head-title">
+          <div class="brand-badge"><Database :size="22" /></div>
+          <div class="title-row">
+            <h2>ES 历史题目导入</h2>
+            <HelpButton label="查看历史题目导入说明" @click="showImportHelp = true" />
+          </div>
+        </div>
+      </header>
+      <div v-if="importError" class="alert is-error" role="alert">
+        <AlertCircle :size="16" />
+        <span>{{ importError }}</span>
+      </div>
+      <div v-if="importResult" class="backup-success" role="status">
+        <div class="backup-success-head">
+          <CheckCircle2 :size="16" />
+          <span>{{ importResult.message }}（前方任务：{{ importResult.pendingTasksAhead }}）</span>
+        </div>
+      </div>
+      <div class="action-bar">
+        <button type="button" class="primary-btn" :disabled="importingHistory" @click="handleHistoryImport">
+          <LoaderCircle v-if="importingHistory" :size="16" class="is-spin" />
+          <Database v-else :size="16" />
+          <span>{{ importingHistory ? '正在提交…' : '导入历史题目' }}</span>
+        </button>
+      </div>
+    </div>
+    <HelpModal v-model:open="showImportHelp" title="ES 历史题目导入说明">
+      <ul class="help-list">
+        <li>用于初始化或重建全部现存题目的 ES 索引，并重试历史待同步记录。</li>
+        <li>需要启用混合搜索，无需连接坚果云；与备份任务共用后台串行队列。</li>
+        <li>提交成功仅表示任务已受理，不代表导入已经完成。</li>
+      </ul>
+      <template #footer>
+        <button type="button" class="primary-btn" @click="showImportHelp = false">我知道了</button>
+      </template>
+    </HelpModal>
+
     <HelpModal v-model:open="showHelpModal" title="数据库备份说明">
       <ul class="help-list">
         <li>将当前 MySQL 数据库的全部表结构与数据导出为 SQL 文件，并自动上传至坚果云。</li>
@@ -195,6 +255,9 @@ onMounted(() => {
 
 <style scoped>
 .backup-page {
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
   display: flex;
   justify-content: center;
   padding: 16px 0 28px;
@@ -250,7 +313,7 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 
-h1 {
+h1, h2 {
   margin: 0;
   font-size: 21px;
   color: #0f172a;
