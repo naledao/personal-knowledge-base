@@ -62,7 +62,7 @@ class MyBatisStudyProfileRepositoryTests {
         MyBatisStudyProfileRepository repo = new MyBatisStudyProfileRepository(mapper, fallback);
         StudyProfile saved = repo.save(new StudyProfile(
                 "general", "通用知识自测", true, QuizScopeSource.KB_CATEGORY,
-                List.of("数据库", "网络"), "不限语言", "通俗图解"));
+                List.of("数据库", "网络"), "不限语言", "通俗图解", "简洁提问", "发送通知"));
 
         verify(mapper).clearDefault();
         ArgumentCaptor<StudyProfileRow> captor = ArgumentCaptor.forClass(StudyProfileRow.class);
@@ -70,6 +70,8 @@ class MyBatisStudyProfileRepositoryTests {
         assertThat(captor.getAllValues().get(0).getProfileCode()).isEqualTo("java-fullstack-interview");
         assertThat(captor.getAllValues().get(1).getProfileCode()).isEqualTo("general");
         assertThat(captor.getAllValues().get(1).getTopicsJson()).contains("数据库", "网络");
+        assertThat(captor.getAllValues().get(1).getQuizPhrasingPreference()).isEqualTo("简洁提问");
+        assertThat(captor.getAllValues().get(1).getPostQuizAction()).isEqualTo("发送通知");
         assertThat(saved.scopeSource()).isEqualTo(QuizScopeSource.KB_CATEGORY);
     }
 

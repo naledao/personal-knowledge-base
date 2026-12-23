@@ -30,7 +30,9 @@ public class StudyProfileEditMcpTools {
             @McpToolParam(required = false, description = "出题范围来源：profile、kb_category 或 kb_topic") String scopeSource,
             @McpToolParam(required = false, description = "新大纲条目") List<String> topics,
             @McpToolParam(required = false, description = "技术栈与落地偏好") String techStackRule,
-            @McpToolParam(required = false, description = "新讲解风格") String explainStyleRule) {
-        return service.patch(profileCode, expectedRevision, name, scopeSource, topics, techStackRule, explainStyleRule);
+            @McpToolParam(required = false, description = "新讲解风格") String explainStyleRule,
+            @McpToolParam(required = false, description = "出题表述偏好，省略保留，空字符串清空") String quizPhrasingPreference,
+            @McpToolParam(required = false, description = "出题后动作，省略保留，空字符串清空") String postQuizAction) {
+        return service.patch(profileCode, expectedRevision, name, scopeSource, topics, techStackRule, explainStyleRule, quizPhrasingPreference, postQuizAction);
     }
 }

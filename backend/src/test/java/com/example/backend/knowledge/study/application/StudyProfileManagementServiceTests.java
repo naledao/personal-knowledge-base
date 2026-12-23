@@ -49,4 +49,26 @@ class StudyProfileManagementServiceTests {
                 "invalid code!", "非法标识", false, "profile", List.of("Redis"), null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+    @Test
+    void preservesOmittedQuizSettingsAndClearsExplicitEmptyValues() {
+        var service = new StudyProfileManagementService(new ConfigStudyProfileRepository(new StudyGuidanceProperties()));
+        var created = service.save(new SaveStudyProfileCommand("quiz", "Quiz", false, "profile",
+                List.of("Redis"), "", "", "简洁提问", "发送通知"));
+        assertThat(created.quizPhrasingPreference()).isEqualTo("简洁提问");
+        assertThat(service.setDefault("quiz").postQuizAction()).isEqualTo("发送通知");
+        var preserved = service.save(new SaveStudyProfileCommand("quiz", "Quiz", null, "profile",
+                List.of("Redis"), "", ""));
+        assertThat(preserved.quizPhrasingPreference()).isEqualTo("简洁提问");
+        assertThat(preserved.postQuizAction()).isEqualTo("发送通知");
+        var snapshot = service.getEditSnapshot("quiz");
+        var patched = service.patch("quiz", snapshot.revision(), null, null, null, null, null, "", null);
+        assertThat(patched.profile().quizPhrasingPreference()).isEmpty();
+        assertThat(patched.profile().postQuizAction()).isEqualTo("发送通知");
+        var cleared = service.save(new SaveStudyProfileCommand("quiz", "Quiz", null, "profile",
+                List.of("Redis"), "", "", null, ""));
+        assertThat(cleared.postQuizAction()).isEmpty();
+        assertThatThrownBy(() -> service.save(new SaveStudyProfileCommand("quiz", "Quiz", null, "profile",
+                List.of("Redis"), "", "", "x".repeat(4001), null))).isInstanceOf(IllegalArgumentException.class);
+    }
+
 }

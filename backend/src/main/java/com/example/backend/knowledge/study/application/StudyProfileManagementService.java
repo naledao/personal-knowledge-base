@@ -59,7 +59,13 @@ public class StudyProfileManagementService {
             String scopeSource,
             List<String> topics,
             String techStackRule,
-            String explainStyleRule) {
+            String explainStyleRule,
+            String quizPhrasingPreference,
+            String postQuizAction) {
+        public StudyProfileDetail(String profileCode, String name, boolean isDefault, String scopeSource,
+                List<String> topics, String techStackRule, String explainStyleRule) {
+            this(profileCode, name, isDefault, scopeSource, topics, techStackRule, explainStyleRule, null, null);
+        }
     }
 
     /** 新建或更新学习画像的命令对象。 */
@@ -70,7 +76,13 @@ public class StudyProfileManagementService {
             String scopeSource,
             List<String> topics,
             String techStackRule,
-            String explainStyleRule) {
+            String explainStyleRule,
+            String quizPhrasingPreference,
+            String postQuizAction) {
+        public SaveStudyProfileCommand(String profileCode, String name, Boolean isDefault, String scopeSource,
+                List<String> topics, String techStackRule, String explainStyleRule) {
+            this(profileCode, name, isDefault, scopeSource, topics, techStackRule, explainStyleRule, null, null);
+        }
     }
 
     /** 日常局部编辑使用的快照与版本对象。 */
@@ -118,6 +130,10 @@ public class StudyProfileManagementService {
         if (command == null) {
             throw new IllegalArgumentException("学习画像请求体不能为空");
         }
+        // 未提供的出题设置保留原画像值，新建画像默认留空。
+        profileRepository.lockForSetup();
+        StudyProfile existing = command.profileCode() == null || command.profileCode().isBlank() ? null
+                : profileRepository.findByCode(command.profileCode().trim()).orElse(null);
         boolean isDefault = Boolean.TRUE.equals(command.isDefault());
         if (command.isDefault() == null && command.profileCode() != null && !command.profileCode().isBlank()) {
             isDefault = profileRepository.findByCode(command.profileCode().trim())
@@ -131,7 +147,9 @@ public class StudyProfileManagementService {
                 QuizScopeSource.fromValue(command.scopeSource()),
                 command.topics(),
                 command.techStackRule(),
-                command.explainStyleRule());
+                command.explainStyleRule(),
+                command.quizPhrasingPreference() == null && existing != null ? existing.quizPhrasingPreference() : command.quizPhrasingPreference(),
+                command.postQuizAction() == null && existing != null ? existing.postQuizAction() : command.postQuizAction());
         StudyProfile saved = profileRepository.save(profile);
         syncProfileTopicWeights(saved);
         return toDetail(saved);
@@ -161,7 +179,9 @@ public class StudyProfileManagementService {
     /** 仅更新指定字段；null 保留，空文本或空数组表示明确清空。 */
     @Transactional
     public StudyProfileEditSnapshot patch(String profileCode, String expectedRevision, String name,
-            String scopeSource, List<String> topics, String techStackRule, String explainStyleRule) {
+            String scopeSource, List<String> topics, String techStackRule, String explainStyleRule,
+            String quizPhrasingPreference,
+            String postQuizAction) {
         if (expectedRevision == null || expectedRevision.isBlank()) {
             throw new IllegalArgumentException("缺少画像版本，请先读取学习画像再确认修改");
         }
@@ -175,7 +195,9 @@ public class StudyProfileManagementService {
                 current.isDefault(), QuizScopeSource.fromValue(scopeSource == null ? current.scopeSource() : scopeSource),
                 topics == null ? current.topics() : topics,
                 techStackRule == null ? current.techStackRule() : techStackRule,
-                explainStyleRule == null ? current.explainStyleRule() : explainStyleRule);
+                explainStyleRule == null ? current.explainStyleRule() : explainStyleRule,
+                quizPhrasingPreference == null ? current.quizPhrasingPreference() : quizPhrasingPreference,
+                postQuizAction == null ? current.postQuizAction() : postQuizAction);
         if (next.scopeSource() == QuizScopeSource.PROFILE && next.topics().isEmpty()) {
             throw new IllegalArgumentException("使用自定义大纲出题时，需要至少一项大纲");
         }
@@ -295,6 +317,8 @@ public class StudyProfileManagementService {
                 profile.scopeSource().code(),
                 profile.topics(),
                 profile.techStackRule(),
-                profile.explainStyleRule());
+                profile.explainStyleRule(),
+                profile.quizPhrasingPreference(),
+                profile.postQuizAction());
     }
 }

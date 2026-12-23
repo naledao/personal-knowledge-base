@@ -16,7 +16,14 @@ public record StudyProfile(
         QuizScopeSource scopeSource,
         List<String> topics,
         String techStackRule,
-        String explainStyleRule) {
+        String explainStyleRule,
+        String quizPhrasingPreference,
+        String postQuizAction) {
+
+    public StudyProfile(String profileCode, String name, boolean isDefault, QuizScopeSource scopeSource,
+            List<String> topics, String techStackRule, String explainStyleRule) {
+        this(profileCode, name, isDefault, scopeSource, topics, techStackRule, explainStyleRule, null, null);
+    }
 
     private static final int MAX_CODE_LENGTH = 64;
     private static final int MAX_NAME_LENGTH = 128;
@@ -45,11 +52,13 @@ public record StudyProfile(
         topics = normalizeTopics(topics);
         techStackRule = normalizeText(techStackRule);
         explainStyleRule = normalizeText(explainStyleRule);
+        quizPhrasingPreference = normalizeQuizSetting(quizPhrasingPreference);
+        postQuizAction = normalizeQuizSetting(postQuizAction);
     }
 
     /** 返回切换默认标记后的新画像副本。 */
     public StudyProfile withDefault(boolean defaultFlag) {
-        return new StudyProfile(profileCode, name, defaultFlag, scopeSource, topics, techStackRule, explainStyleRule);
+        return new StudyProfile(profileCode, name, defaultFlag, scopeSource, topics, techStackRule, explainStyleRule, quizPhrasingPreference, postQuizAction);
     }
 
     private static List<String> normalizeTopics(List<String> rawTopics) {
@@ -63,6 +72,14 @@ public record StudyProfile(
             }
         }
         return List.copyOf(new ArrayList<>(deduplicated));
+    }
+
+    /** 校验画像级出题设置的长度并规范化空值。 */
+    private static String normalizeQuizSetting(String value) {
+        if (value != null && value.length() > 4000) {
+            throw new IllegalArgumentException("出题设置不能超过 4000 字符");
+        }
+        return normalizeText(value);
     }
 
     private static String normalizeText(String value) {

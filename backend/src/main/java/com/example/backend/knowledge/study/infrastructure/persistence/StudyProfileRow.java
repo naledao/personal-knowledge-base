@@ -12,6 +12,8 @@ public class StudyProfileRow {
     private String topicsJson;
     private String techStackRule;
     private String explainStyleRule;
+    private String quizPhrasingPreference;
+    private String postQuizAction;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -31,6 +33,10 @@ public class StudyProfileRow {
     public void setTechStackRule(String techStackRule) { this.techStackRule = techStackRule; }
     public String getExplainStyleRule() { return explainStyleRule; }
     public void setExplainStyleRule(String explainStyleRule) { this.explainStyleRule = explainStyleRule; }
+    public String getQuizPhrasingPreference() { return quizPhrasingPreference; }
+    public void setQuizPhrasingPreference(String value) { this.quizPhrasingPreference = value; }
+    public String getPostQuizAction() { return postQuizAction; }
+    public void setPostQuizAction(String value) { this.postQuizAction = value; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

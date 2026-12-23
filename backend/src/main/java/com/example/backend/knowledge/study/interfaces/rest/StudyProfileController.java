@@ -27,7 +27,9 @@ public class StudyProfileController {
             String scopeSource,
             List<String> topics,
             String techStackRule,
-            String explainStyleRule) {
+            String explainStyleRule,
+            String quizPhrasingPreference,
+            String postQuizAction) {
     }
 
     /** 重置出题范围权重的可选请求体。 */
@@ -60,7 +62,7 @@ public class StudyProfileController {
                 request.scopeSource(),
                 request.topics(),
                 request.techStackRule(),
-                request.explainStyleRule()));
+                request.explainStyleRule(), request.quizPhrasingPreference(), request.postQuizAction()));
     }
 
     /** 将指定学习画像设为默认激活画像。 */

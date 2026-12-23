@@ -34,9 +34,11 @@ public class StudyProfileMcpTools {
             @McpToolParam(description = "可选，出题范围来源：profile、kb_category 或 kb_topic", required = false) String scopeSource,
             @McpToolParam(description = "可选，自定义出题大纲条目列表", required = false) List<String> topics,
             @McpToolParam(description = "可选，默认技术栈与落地偏好说明", required = false) String techStackRule,
-            @McpToolParam(description = "可选，额外讲解风格补充", required = false) String explainStyleRule) {
+            @McpToolParam(description = "可选，额外讲解风格补充", required = false) String explainStyleRule,
+            @McpToolParam(required = false, description = "出题表述偏好，省略保留，空字符串清空") String quizPhrasingPreference,
+            @McpToolParam(required = false, description = "出题后动作，省略保留，空字符串清空") String postQuizAction) {
         return managementService.save(new SaveStudyProfileCommand(
-                profileCode, name, isDefault, scopeSource, topics, techStackRule, explainStyleRule));
+                profileCode, name, isDefault, scopeSource, topics, techStackRule, explainStyleRule, quizPhrasingPreference, postQuizAction));
     }
 
     /** 将指定学习画像设为默认激活画像。 */

@@ -151,7 +151,9 @@ public class MyBatisStudyProfileRepository implements StudyProfileRepository {
                 QuizScopeSource.fromValue(row.getScopeSource()),
                 deserializeTopics(row.getTopicsJson()),
                 row.getTechStackRule(),
-                row.getExplainStyleRule());
+                row.getExplainStyleRule(),
+                row.getQuizPhrasingPreference(),
+                row.getPostQuizAction());
     }
 
     private StudyProfileRow toRow(StudyProfile profile) {
@@ -163,6 +165,8 @@ public class MyBatisStudyProfileRepository implements StudyProfileRepository {
         row.setTopicsJson(serializeTopics(profile.topics()));
         row.setTechStackRule(profile.techStackRule());
         row.setExplainStyleRule(profile.explainStyleRule());
+        row.setQuizPhrasingPreference(profile.quizPhrasingPreference());
+        row.setPostQuizAction(profile.postQuizAction());
         return row;
     }
 
