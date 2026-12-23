@@ -73,4 +73,44 @@ class SerialBackupTaskExecutorTests {
             executor.destroy();
         }
     }
+
+    @Test
+    void shutdownWaitCoversHybridSyncReadTimeout() {
+        assertTrue(SerialBackupTaskExecutor.SHUTDOWN_WAIT_SECONDS >= 75);
+    }
+
+    @Test
+    void idleExecutorShutsDownImmediately() {
+        var executor = new SerialBackupTaskExecutor(5);
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                java.time.Duration.ofSeconds(2), executor::destroy);
+    }
+
+    @Test
+    void interruptedShutdownInterruptsRunningTaskAndPreservesInterruptStatus() throws Exception {
+        var executor = new SerialBackupTaskExecutor(5);
+        var started = new CountDownLatch(1);
+        var interrupted = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try {
+            executor.execute(() -> {
+                started.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException ex) {
+                    interrupted.countDown();
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            Thread.currentThread().interrupt();
+            executor.destroy();
+            assertTrue(Thread.interrupted());
+            assertTrue(interrupted.await(2, TimeUnit.SECONDS));
+        } finally {
+            Thread.interrupted();
+            release.countDown();
+            executor.destroy();
+        }
+    }
 }

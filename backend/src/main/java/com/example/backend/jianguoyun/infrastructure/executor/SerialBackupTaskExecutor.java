@@ -14,15 +14,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * 数据库备份专用的自定义串行线程池（基础设施层实现）。
+ * 数据库备份及后续 ES 同步共用的自定义串行线程池（基础设施层实现）。
  * 核心线程数与最大线程数均固定为 1，配合有界队列保证备份任务按提交顺序严格串行；
  * 队列已满时直接拒绝新任务，避免备份请求无限堆积。
  * 注意：本类不暴露为 Executor 类型的 Bean，以免影响 Spring Boot 自动配置的 applicationTaskExecutor。
  */
 @Component
 public class SerialBackupTaskExecutor implements BackupTaskExecutor, DisposableBean {
-    /** 应用关闭时等待在途备份任务结束的最长时间（秒）。 */
-    private static final long SHUTDOWN_WAIT_SECONDS = 30;
+    /** 应用关闭时等待在途任务结束的最长时间（秒），覆盖 ES 同步单次读取超时 60 秒并预留余量。 */
+    static final long SHUTDOWN_WAIT_SECONDS = 75;
 
     private final ThreadPoolExecutor executor;
 
