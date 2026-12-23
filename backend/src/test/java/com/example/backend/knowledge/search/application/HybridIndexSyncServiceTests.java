@@ -90,9 +90,25 @@ class HybridIndexSyncServiceTests {
 
     @Test void manualImportReadsHistoricalQuestions() {
         when(repository.findAllContent()).thenReturn(List.of(question));
-        when(repository.findByIds(List.of(1L))).thenReturn(List.of(question));
+        when(records.findPending()).thenReturn(List.of(new Pending(7, 1), new Pending(8, 2)));
         service.importHistory();
         verify(records).insert(Map.of(1L, Operation.ADD));
         verify(index).upsert(eq(question.plainText()), any(), anyList());
+        verify(repository).findAllContent();
+        verify(repository, never()).findByIds(anyList());
+        verify(index).delete(2L);
+        verify(records).complete(1L, 7L);
+        verify(records).complete(2L, 8L);
+    }
+
+    @Test void manualImportProcessesPendingDeletesInEmptyDatabase() {
+        when(repository.findAllContent()).thenReturn(List.of());
+        when(records.findPending()).thenReturn(List.of(new Pending(9, 2)));
+        service.importHistory();
+        verify(records, never()).insert(anyMap());
+        verify(repository, never()).findByIds(anyList());
+        verify(index).delete(2L);
+        verify(index).refresh();
+        verify(records).complete(2L, 9L);
     }
 }

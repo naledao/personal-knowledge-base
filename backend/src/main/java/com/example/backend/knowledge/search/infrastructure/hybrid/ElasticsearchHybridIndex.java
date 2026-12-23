@@ -34,21 +34,6 @@ public class ElasticsearchHybridIndex implements HybridSearchIndex {
         }
     }
 
-    public record SearchResponse(Hits hits) {}
-    public record Hits(List<Hit> hits) {}
-    public record Hit(@com.fasterxml.jackson.annotation.JsonProperty("_id") String id,
-                      @com.fasterxml.jackson.annotation.JsonProperty("_source") Map<String,Object> source,
-                      List<Object> sort) {}
-
-    private List<Hit> search(Map<String,Object> body) {
-        SearchResponse response = syncClient.post().uri("/{index}/_search?allow_partial_search_results=false", index)
-                .body(body).retrieve().body(SearchResponse.class);
-        if (response == null || response.hits() == null || response.hits().hits() == null) {
-            throw new IllegalStateException("ES 未返回有效搜索结果");
-        }
-        return response.hits().hits();
-    }
-
     public void upsert(HybridQuestion q, String hash, List<Double> vector) {
         syncClient.put().uri("/{index}/_doc/{id}", index, q.id()).body(Map.of("id", q.id(), "title", q.title(), "summary", q.summary(), "answer", q.answer(), "contentHash", hash, "vector", vector)).retrieve().toBodilessEntity();
     }

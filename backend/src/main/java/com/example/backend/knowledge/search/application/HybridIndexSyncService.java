@@ -72,19 +72,30 @@ public class HybridIndexSyncService {
         synchronizeSnapshot(pending);
     }
 
-    /** 手动历史导入是唯一允许读取全部题目的入口。 */
+    /** 手动历史导入复用全量正文，并处理已不存在的历史待同步题目。 */
     public void importHistory() {
+        Map<Long, HybridQuestion> current = new LinkedHashMap<>();
+        repository.findAllContent().forEach(q -> current.put(q.id(), q));
         Map<Long, Operation> operations = new LinkedHashMap<>();
-        repository.findAllContent().forEach(q -> operations.put(q.id(), Operation.ADD));
+        current.keySet().forEach(id -> operations.put(id, Operation.ADD));
         record(operations);
-        synchronize(operations.keySet());
+        Map<Long, Long> pending = pendingSnapshot();
+        current.keySet().forEach(id -> pending.putIfAbsent(id, 0L));
+        synchronizeSnapshot(pending, current);
     }
 
     private void synchronizeSnapshot(Map<Long, Long> pending) {
-        Map<Long, HybridQuestion> current = new HashMap<>();
+        synchronizeSnapshot(pending, null);
+    }
+
+    private void synchronizeSnapshot(Map<Long, Long> pending, Map<Long, HybridQuestion> imported) {
+        if (pending.isEmpty()) return;
+        Map<Long, HybridQuestion> current = imported == null ? new HashMap<>() : imported;
         try {
             index.initialize();
-            repository.findByIds(new ArrayList<>(pending.keySet())).forEach(q -> current.put(q.id(), q));
+            if (imported == null) {
+                repository.findByIds(new ArrayList<>(pending.keySet())).forEach(q -> current.put(q.id(), q));
+            }
         } catch (RuntimeException ex) {
             pending.forEach((id, recordId) -> fail(id, recordId, ex.toString()));
             log.warn("ES 定向同步初始化失败", ex);
