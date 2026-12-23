@@ -6,6 +6,7 @@ import java.util.List;
 
 public interface HybridQuestionRepository {
     List<HybridQuestion> findAllContent();
+    List<HybridQuestion> findByIds(List<Long> ids);
     List<Long> findEligibleIds(HybridSearchFilter filter);
     List<Long> searchNaturalLanguage(String query, HybridSearchFilter filter, int limit);
 }

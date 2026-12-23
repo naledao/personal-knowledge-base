@@ -18,6 +18,10 @@ public interface HybridQuestionMapper {
     @ConstructorArgs({@Arg(column="id", javaType=long.class), @Arg(column="title", javaType=String.class), @Arg(column="summary", javaType=String.class), @Arg(column="answer", javaType=String.class)})
     List<HybridQuestion> findAllContent();
 
+    @Select("<script>SELECT id, question_text AS title, summary, answer_text AS answer FROM knowledge_question WHERE id IN <foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach> ORDER BY id</script>")
+    @ConstructorArgs({@Arg(column="id", javaType=long.class), @Arg(column="title", javaType=String.class), @Arg(column="summary", javaType=String.class), @Arg(column="answer", javaType=String.class)})
+    List<HybridQuestion> findByIds(@Param("ids") List<Long> ids);
+
     @Select("<script>SELECT q.id FROM knowledge_question q WHERE 1=1 " + FILTER + " ORDER BY q.id</script>")
     List<Long> findEligibleIds(@Param("filter") HybridSearchFilter filter);
 

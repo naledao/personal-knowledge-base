@@ -18,6 +18,8 @@ import com.example.backend.jianguoyun.domain.model.JianguoyunDatabaseBackupResul
 import com.example.backend.jianguoyun.infrastructure.executor.SerialBackupTaskExecutor;
 import com.example.backend.knowledge.search.application.HybridIndexSyncService;
 import java.time.Duration;
+import java.util.*;
+import com.example.backend.knowledge.search.domain.repository.EsSyncRecordRepository.Operation;
 import java.util.concurrent.atomic.AtomicReference;
 import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
@@ -60,7 +62,7 @@ class JianguoyunSerialBackupApplicationServiceTests {
         try {
             // 备份任务被阻塞时，提交仍应立即返回
             JianguoyunBackupSubmission submission =
-                    assertTimeoutPreemptively(Duration.ofSeconds(2), service::submitBackup);
+                    assertTimeoutPreemptively(Duration.ofSeconds(2), () -> { return service.submitBackup(); });
             assertEquals("ACCEPTED", submission.status());
             assertEquals(0, submission.pendingTasksAhead());
         } finally {
@@ -126,6 +128,7 @@ class JianguoyunSerialBackupApplicationServiceTests {
     @Test
     void synchronizesOnlyAfterSuccessfulBackupOnSameWorker() throws Exception {
         var sync = mock(HybridIndexSyncService.class);
+        when(sync.prepare(List.of(1L), null, null)).thenReturn(Map.of(1L, Operation.ADD));
         var worker = new AtomicReference<Thread>();
         var syncWorker = new AtomicReference<Thread>();
         var release = new CountDownLatch(1);
@@ -139,57 +142,59 @@ class JianguoyunSerialBackupApplicationServiceTests {
         org.mockito.Mockito.doAnswer(invocation -> {
             syncWorker.set(Thread.currentThread());
             return null;
-        }).when(sync).synchronize();
+        }).when(sync).synchronize(Set.of(1L));
         var service = newService(5);
         service.setHybridIndexSyncService(sync);
         try {
-            assertEquals("ACCEPTED", service.submitBackup().status());
+            assertEquals("ACCEPTED", service.submitBackup(List.of(1L), null, null).status());
             assertTrue(started.await(2, TimeUnit.SECONDS));
-            verify(sync, never()).synchronize();
+            verify(sync, never()).synchronize(Set.of(1L));
         } finally {
             release.countDown();
         }
         executor.destroy();
         var order = org.mockito.Mockito.inOrder(backupService, sync);
         order.verify(backupService).backupToJianguoyun();
-        order.verify(sync).synchronize();
+        order.verify(sync).synchronize(Set.of(1L));
         org.junit.jupiter.api.Assertions.assertSame(worker.get(), syncWorker.get());
     }
 
     @Test
     void failedBackupDoesNotSynchronize() {
         var sync = mock(HybridIndexSyncService.class);
+        when(sync.prepare(List.of(1L), null, null)).thenReturn(Map.of(1L, Operation.ADD));
         when(backupService.backupToJianguoyun()).thenThrow(new IllegalStateException("backup failed"));
         var service = newService(5);
         service.setHybridIndexSyncService(sync);
-        assertEquals("ACCEPTED", service.submitBackup().status());
+        assertEquals("ACCEPTED", service.submitBackup(List.of(1L), null, null).status());
         executor.destroy();
         verify(backupService).backupToJianguoyun();
-        verify(sync, never()).synchronize();
+        verify(sync, never()).synchronize(Set.of(1L));
     }
 
     @Test
     void syncFailureDoesNotPreventNextBackup() {
         var sync = mock(HybridIndexSyncService.class);
+        when(sync.prepare(List.of(1L), null, null)).thenReturn(Map.of(1L, Operation.ADD));
         when(backupService.backupToJianguoyun()).thenReturn(RESULT);
-        doThrow(new IllegalStateException("ES unavailable")).when(sync).synchronize();
+        doThrow(new IllegalStateException("ES unavailable")).when(sync).synchronize(Set.of(1L));
         var service = newService(5);
         service.setHybridIndexSyncService(sync);
-        assertEquals("ACCEPTED", service.submitBackup().status());
-        assertEquals("ACCEPTED", service.submitBackup().status());
+        assertEquals("ACCEPTED", service.submitBackup(List.of(1L), null, null).status());
+        assertEquals("ACCEPTED", service.submitBackup(List.of(1L), null, null).status());
         executor.destroy();
         var order = org.mockito.Mockito.inOrder(backupService, sync);
         order.verify(backupService).backupToJianguoyun();
-        order.verify(sync).synchronize();
+        order.verify(sync).synchronize(Set.of(1L));
         order.verify(backupService).backupToJianguoyun();
-        order.verify(sync).synchronize();
+        order.verify(sync).synchronize(Set.of(1L));
     }
 
     @Test
     void hybridDisabledKeepsBackupWorkingWithoutIndexSync() {
         when(backupService.backupToJianguoyun()).thenReturn(RESULT);
         var service = newService(5);
-        assertEquals("ACCEPTED", service.submitBackup().status());
+        assertEquals("ACCEPTED", service.submitBackup(List.of(1L), null, null).status());
         executor.destroy();
         verify(backupService).backupToJianguoyun();
         // 未注入可选混合搜索服务时，仍然完整执行备份任务。
@@ -197,13 +202,64 @@ class JianguoyunSerialBackupApplicationServiceTests {
     @Test
     void disconnectedBackupDoesNotSynchronize() {
         var sync = mock(HybridIndexSyncService.class);
+        when(sync.prepare(List.of(1L), null, null)).thenReturn(Map.of(1L, Operation.ADD));
         doThrow(new JianguoyunAuthException(ErrorCode.NOT_CONNECTED, "尚未连接坚果云"))
                 .when(authService).requireActiveCredential();
         var service = newService(5);
         service.setHybridIndexSyncService(sync);
-        assertThrows(JianguoyunAuthException.class, service::submitBackup);
+        assertThrows(JianguoyunAuthException.class, () -> service.submitBackup(List.of(1L), null, null));
         executor.destroy();
         verify(backupService, never()).backupToJianguoyun();
-        verify(sync, never()).synchronize();
+        verify(sync, never()).synchronize(Set.of(1L));
+    }
+    @Test
+    void emptyIdsOnlyBackupEvenWhenHybridEnabled() {
+        var sync = mock(HybridIndexSyncService.class);
+        when(sync.prepare(null, null, null)).thenReturn(Map.of());
+        when(backupService.backupToJianguoyun()).thenReturn(RESULT);
+        var service = newService(5);
+        service.setHybridIndexSyncService(sync);
+        service.submitBackup();
+        executor.destroy();
+        verify(backupService).backupToJianguoyun();
+        verify(sync).prepare(null, null, null);
+        org.mockito.Mockito.verifyNoMoreInteractions(sync);
+    }
+
+    @Test
+    void recordsBeforeCredentialCheckAndRetainsFailure() {
+        var sync = mock(HybridIndexSyncService.class);
+        var operations = Map.of(1L, Operation.ADD);
+        when(sync.prepare(List.of(1L), null, null)).thenReturn(operations);
+        doThrow(new IllegalStateException("offline")).when(authService).requireActiveCredential();
+        var service = newService(5);
+        service.setHybridIndexSyncService(sync);
+        assertThrows(IllegalStateException.class, () -> service.submitBackup(List.of(1L), null, null));
+        var order = org.mockito.Mockito.inOrder(sync, authService);
+        order.verify(sync).record(operations);
+        order.verify(authService).requireActiveCredential();
+        order.verify(sync).markFailed(Set.of(1L), "备份任务未受理：offline");
+        verify(backupService, never()).backupToJianguoyun();
+    }
+
+    @Test
+    void invalidIdsPreventBackupSubmission() {
+        var sync = mock(HybridIndexSyncService.class);
+        when(sync.prepare(List.of(0L), null, null)).thenThrow(new IllegalArgumentException("invalid"));
+        var service = newService(5);
+        service.setHybridIndexSyncService(sync);
+        assertThrows(IllegalArgumentException.class, () -> service.submitBackup(List.of(0L), null, null));
+        org.mockito.Mockito.verifyNoInteractions(authService, backupService);
+    }
+
+    @Test
+    void historyImportDoesNotRequireBackupCredential() {
+        var sync = mock(HybridIndexSyncService.class);
+        var service = newService(5);
+        service.setHybridIndexSyncService(sync);
+        assertEquals("ACCEPTED", service.submitHistoryImport().status());
+        executor.destroy();
+        verify(sync).importHistory();
+        org.mockito.Mockito.verifyNoInteractions(authService, backupService);
     }
 }

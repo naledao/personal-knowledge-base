@@ -67,15 +67,6 @@ class HybridSearchServiceTests {
         assertDoesNotThrow(() -> service.search("a".repeat(500), filter, 1));
     }
 
-    @Test void unchangedSyncDoesNotRefresh() {
-        var question = new HybridQuestion(1, "title", "summary", "answer");
-        when(repository.findAllContent()).thenReturn(List.of(question));
-        when(index.hashes()).thenReturn(Map.of(1L, "same"));
-        when(embedding.contentHash(question.plainText())).thenReturn("same");
-        new HybridIndexSyncService(repository, index, embedding).synchronize();
-        verify(index, never()).refresh();
-        verify(index, never()).upsert(any(), anyString(), anyList());
-    }
 
     @Test void rrfPrioritizesSharedHits() {
         assertEquals(List.of(2L, 1L, 3L), HybridSearchService.fuse(List.of(1L, 2L), List.of(3L, 2L)));
@@ -96,21 +87,6 @@ class HybridSearchServiceTests {
         when(index.keyword("query", ids)).thenThrow(new IllegalStateException());
         when(repository.searchNaturalLanguage("query", filter, 30)).thenReturn(ids);
         assertEquals(new HybridSearchService.Result("mysql_fallback", List.of(2L)), service.search("query", filter, null));
-    }
-    @Test void syncOnlyWritesChangedAndDeletesMissing() {
-        var first = new HybridQuestion(1, "first", "summary", "answer");
-        var second = new HybridQuestion(2, "second", "summary", "answer");
-        when(repository.findAllContent()).thenReturn(List.of(first, second));
-        when(index.hashes()).thenReturn(Map.of(1L, "same", 3L, "old"));
-        when(embedding.contentHash(first.plainText())).thenReturn("same");
-        when(embedding.contentHash(second.plainText())).thenReturn("new");
-        when(embedding.document(second.plainText().embeddingText())).thenReturn(List.of(1.0));
-        new HybridIndexSyncService(repository, index, embedding).synchronize();
-        verify(index).initialize();
-        verify(index).upsert(second.plainText(), "new", List.of(1.0));
-        verify(index).delete(3L);
-        verify(index, times(1)).refresh();
-        verify(embedding, never()).document(first.plainText().embeddingText());
     }
     @Test void hashIncludesAnswerAndEmbeddingConfiguration() {
         var q = new HybridQuestion(1, "title", "summary", "answer");

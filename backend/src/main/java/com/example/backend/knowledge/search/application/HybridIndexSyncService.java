@@ -1,6 +1,8 @@
 package com.example.backend.knowledge.search.application;
 
 import com.example.backend.knowledge.search.domain.model.HybridQuestion;
+import com.example.backend.knowledge.search.domain.repository.EsSyncRecordRepository;
+import com.example.backend.knowledge.search.domain.repository.EsSyncRecordRepository.Operation;
 import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,38 +16,115 @@ public class HybridIndexSyncService {
     private final HybridQuestionRepository repository;
     private final HybridSearchIndex index;
     private final HybridEmbedding embedding;
-    public HybridIndexSyncService(HybridQuestionRepository repository, HybridSearchIndex index, HybridEmbedding embedding) {
+    private final EsSyncRecordRepository records;
+
+    public HybridIndexSyncService(HybridQuestionRepository repository, HybridSearchIndex index, HybridEmbedding embedding, EsSyncRecordRepository records) {
         this.repository = repository;
         this.index = index;
         this.embedding = embedding;
+        this.records = records;
     }
-    public void synchronize() {
-        index.initialize();
-        List<HybridQuestion> questions = repository.findAllContent();
-        Map<Long,String> existing = index.hashes();
-        Set<Long> liveIds = new HashSet<>();
-        boolean changed = false;
-        for (HybridQuestion raw : questions) {
-            liveIds.add(raw.id());
+
+    /** 先校验全部原始 ID，再按删除、新增、修改的优先级合并。 */
+    public Map<Long, Operation> prepare(List<Long> added, List<Long> updated, List<Long> deleted) {
+        Map<Long, Operation> operations = new LinkedHashMap<>();
+        merge(operations, updated, Operation.UPDATE);
+        merge(operations, added, Operation.ADD);
+        merge(operations, deleted, Operation.DELETE);
+        if (operations.isEmpty()) return Map.of();
+        Set<Long> existing = new HashSet<>();
+        repository.findByIds(new ArrayList<>(operations.keySet())).forEach(q -> existing.add(q.id()));
+        List<Long> invalid = operations.entrySet().stream()
+                .filter(e -> existing.contains(e.getKey()) == (e.getValue() == Operation.DELETE))
+                .map(Map.Entry::getKey).toList();
+        if (!invalid.isEmpty()) throw new IllegalArgumentException("题目存在状态与操作不符，ID: " + invalid);
+        return Collections.unmodifiableMap(operations);
+    }
+
+    private void merge(Map<Long, Operation> operations, List<Long> ids, Operation operation) {
+        if (ids == null) return;
+        List<Long> invalid = ids.stream().filter(id -> id == null || id <= 0).toList();
+        if (!invalid.isEmpty()) throw new IllegalArgumentException("题目 ID 必须大于 0: " + invalid);
+        ids.forEach(id -> operations.put(id, operation));
+    }
+
+    public void record(Map<Long, Operation> operations) {
+        if (!operations.isEmpty()) safely(() -> records.insert(operations));
+    }
+
+    private Map<Long, Long> pendingSnapshot() {
+        Map<Long, Long> pending = new LinkedHashMap<>();
+        safely(() -> records.findPending().forEach(r -> pending.merge(r.questionId(), r.id(), Math::max)));
+        return pending;
+    }
+
+    public void markFailed(Set<Long> ids, String error) {
+        if (ids.isEmpty()) return;
+        Map<Long, Long> pending = pendingSnapshot();
+        ids.forEach(id -> fail(id, pending.getOrDefault(id, 0L), error));
+    }
+
+    /** 仅处理明确提交的 ID 与历史待同步记录，不扫描全部题目。 */
+    public void synchronize(Set<Long> ids) {
+        if (ids.isEmpty()) return;
+        Map<Long, Long> pending = pendingSnapshot();
+        ids.forEach(id -> pending.putIfAbsent(id, 0L));
+        synchronizeSnapshot(pending);
+    }
+
+    /** 手动历史导入是唯一允许读取全部题目的入口。 */
+    public void importHistory() {
+        Map<Long, Operation> operations = new LinkedHashMap<>();
+        repository.findAllContent().forEach(q -> operations.put(q.id(), Operation.ADD));
+        record(operations);
+        synchronize(operations.keySet());
+    }
+
+    private void synchronizeSnapshot(Map<Long, Long> pending) {
+        Map<Long, HybridQuestion> current = new HashMap<>();
+        try {
+            index.initialize();
+            repository.findByIds(new ArrayList<>(pending.keySet())).forEach(q -> current.put(q.id(), q));
+        } catch (RuntimeException ex) {
+            pending.forEach((id, recordId) -> fail(id, recordId, ex.toString()));
+            log.warn("ES 定向同步初始化失败", ex);
+            return;
+        }
+        Map<Long, Long> succeeded = new LinkedHashMap<>();
+        pending.forEach((id, recordId) -> {
             try {
-                HybridQuestion question = raw.plainText();
-                String hash = embedding.contentHash(question);
-                if (!hash.equals(existing.get(question.id()))) {
-                    index.upsert(question, hash, embedding.document(question.embeddingText()));
-                    changed = true;
+                if (Thread.currentThread().isInterrupted()) throw new IllegalStateException("同步线程已中断");
+                HybridQuestion raw = current.get(id);
+                if (raw == null) index.delete(id);
+                else {
+                    HybridQuestion question = raw.plainText();
+                    index.upsert(question, embedding.contentHash(question), embedding.document(question.embeddingText()));
                 }
+                succeeded.put(id, recordId);
             } catch (RuntimeException ex) {
-                // 单条失败不影响其余条目，下次整理重新比对哈希并补偿。
-                log.warn("ES 同步条目 {} 失败", raw.id(), ex);
+                fail(id, recordId, ex.toString());
+                log.warn("ES 同步题目 {} 失败", id, ex);
             }
+        });
+        if (succeeded.isEmpty()) return;
+        try {
+            index.refresh();
+        } catch (RuntimeException ex) {
+            succeeded.forEach((id, recordId) -> fail(id, recordId, ex.toString()));
+            log.warn("ES 刷新失败", ex);
+            return;
         }
-        for (long id : existing.keySet()) {
-            if (!liveIds.contains(id)) {
-                try { index.delete(id); changed = true; }
-                catch (RuntimeException ex) { log.warn("ES 删除条目 {} 失败", id, ex); }
-            }
-        }
-        // 仅在成功写入或删除后统一刷新一次。
-        if (changed) index.refresh();
+        // 仅完成本次读取快照内的记录，避免误完成同步期间新提交的记录。
+        succeeded.forEach((id, recordId) -> safely(() -> records.complete(id, recordId)));
+    }
+
+    private void fail(long id, long recordId, String error) {
+        String message = error == null ? "同步失败" : error.substring(0, Math.min(1000, error.length()));
+        safely(() -> records.fail(id, recordId, message));
+    }
+
+    private void safely(Runnable action) {
+        try { action.run(); }
+        catch (RuntimeException ex) { log.warn("ES 同步记录读写失败", ex); }
     }
 }

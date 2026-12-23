@@ -13,6 +13,7 @@ public class MyBatisHybridQuestionRepository implements HybridQuestionRepository
     private final HybridQuestionMapper mapper;
     public MyBatisHybridQuestionRepository(HybridQuestionMapper mapper) { this.mapper = mapper; }
     public List<HybridQuestion> findAllContent() { return mapper.findAllContent(); }
+    public List<HybridQuestion> findByIds(List<Long> ids) { return ids.isEmpty() ? List.of() : mapper.findByIds(ids); }
     public List<Long> findEligibleIds(HybridSearchFilter filter) { return mapper.findEligibleIds(filter); }
     public List<Long> searchNaturalLanguage(String query, HybridSearchFilter filter, int limit) {
         return mapper.searchNaturalLanguage(query, filter, limit);

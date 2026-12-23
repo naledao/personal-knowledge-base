@@ -49,18 +49,6 @@ public class ElasticsearchHybridIndex implements HybridSearchIndex {
         return response.hits().hits();
     }
 
-    /** 按唯一 ID 游标遍历哈希，避免默认一万条结果窗口限制。 */
-    public Map<Long,String> hashes() {
-        Map<Long,String> result = new HashMap<>();
-        Map<String,Object> body = new HashMap<>(Map.of("size", 500, "sort", List.of(Map.of("id", "asc")), "_source", List.of("contentHash")));
-        while (true) {
-            List<Hit> hits = search(body);
-            for (Hit hit : hits) result.put(Long.parseLong(hit.id()), (String) hit.source().get("contentHash"));
-            if (hits.size() < 500) return result;
-            body.put("search_after", hits.get(hits.size()-1).sort());
-        }
-    }
-
     public void upsert(HybridQuestion q, String hash, List<Double> vector) {
         syncClient.put().uri("/{index}/_doc/{id}", index, q.id()).body(Map.of("id", q.id(), "title", q.title(), "summary", q.summary(), "answer", q.answer(), "contentHash", hash, "vector", vector)).retrieve().toBodilessEntity();
     }
