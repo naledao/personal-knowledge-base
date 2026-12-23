@@ -14,19 +14,6 @@ import org.junit.jupiter.api.Test;
 class JianguoyunBackupToolsTests {
 
     @Test
-    void syncIsSubmittedBeforeBackupEvenWhenBackupFails() {
-        var service = mock(JianguoyunSerialBackupApplicationService.class);
-        var sync = mock(com.example.backend.knowledge.search.infrastructure.hybrid.HybridSyncExecutor.class);
-        var tools = new JianguoyunBackupTools(service);
-        tools.setHybridSyncExecutor(sync);
-        when(service.submitBackup()).thenThrow(new IllegalStateException("未连接坚果云"));
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, tools::backupDatabase);
-        var order = org.mockito.Mockito.inOrder(sync, service);
-        order.verify(sync).submit();
-        order.verify(service).submitBackup();
-    }
-
-    @Test
     void backupDatabaseDelegatesToSerialBackupService() {
         JianguoyunSerialBackupApplicationService service = mock(JianguoyunSerialBackupApplicationService.class);
         JianguoyunBackupSubmission expected =

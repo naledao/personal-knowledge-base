@@ -3,7 +3,9 @@ package com.example.backend.jianguoyun.application;
 import com.example.backend.jianguoyun.domain.gateway.BackupTaskExecutor;
 import com.example.backend.jianguoyun.domain.model.JianguoyunBackupSubmission;
 import com.example.backend.jianguoyun.domain.model.JianguoyunDatabaseBackupResult;
+import com.example.backend.knowledge.search.application.HybridIndexSyncService;
 import java.time.Instant;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,12 @@ public class JianguoyunSerialBackupApplicationService {
     private final JianguoyunAuthApplicationService authService;
     private final JianguoyunDatabaseBackupApplicationService backupService;
     private final BackupTaskExecutor taskExecutor;
+    private HybridIndexSyncService hybridIndexSyncService;
+
+    @Autowired(required = false)
+    public void setHybridIndexSyncService(HybridIndexSyncService service) {
+        this.hybridIndexSyncService = service;
+    }
 
     public JianguoyunSerialBackupApplicationService(
             JianguoyunAuthApplicationService authService,
@@ -58,6 +66,15 @@ public class JianguoyunSerialBackupApplicationService {
                     result.fileName(), result.remotePath(), result.tableCount(), result.totalRows());
         } catch (Exception ex) {
             log.error("数据库备份失败：{}", ex.getMessage(), ex);
+            return;
+        }
+        // 备份成功后在同一串行任务中同步索引，索引异常不影响备份结果。
+        if (hybridIndexSyncService != null) {
+            try {
+                hybridIndexSyncService.synchronize();
+            } catch (RuntimeException ex) {
+                log.warn("ES 差异同步失败", ex);
+            }
         }
     }
 }
