@@ -15,7 +15,11 @@ public class HybridSyncExecutor {
     private final HybridIndexSyncService service;
     // 独立串行执行，最多保留一次待同步任务，不占用备份线程池。
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(1), task -> new Thread(task, "hybrid-index-sync"), new ThreadPoolExecutor.DiscardPolicy());
+            new ArrayBlockingQueue<>(1), task -> {
+                Thread thread = new Thread(task, "hybrid-index-sync");
+                thread.setDaemon(true);
+                return thread;
+            }, new ThreadPoolExecutor.DiscardPolicy());
     public HybridSyncExecutor(HybridIndexSyncService service) { this.service = service; }
     public void submit() {
         try {

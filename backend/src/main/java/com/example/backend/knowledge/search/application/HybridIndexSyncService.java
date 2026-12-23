@@ -24,6 +24,7 @@ public class HybridIndexSyncService {
         List<HybridQuestion> questions = repository.findAllContent();
         Map<Long,String> existing = index.hashes();
         Set<Long> liveIds = new HashSet<>();
+        boolean changed = false;
         for (HybridQuestion raw : questions) {
             liveIds.add(raw.id());
             try {
@@ -31,6 +32,7 @@ public class HybridIndexSyncService {
                 String hash = embedding.contentHash(question);
                 if (!hash.equals(existing.get(question.id()))) {
                     index.upsert(question, hash, embedding.document(question.embeddingText()));
+                    changed = true;
                 }
             } catch (RuntimeException ex) {
                 // 单条失败不影响其余条目，下次整理重新比对哈希并补偿。
@@ -39,9 +41,11 @@ public class HybridIndexSyncService {
         }
         for (long id : existing.keySet()) {
             if (!liveIds.contains(id)) {
-                try { index.delete(id); }
+                try { index.delete(id); changed = true; }
                 catch (RuntimeException ex) { log.warn("ES 删除条目 {} 失败", id, ex); }
             }
         }
+        // 仅在成功写入或删除后统一刷新一次。
+        if (changed) index.refresh();
     }
 }

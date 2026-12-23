@@ -41,8 +41,14 @@ public class HybridSearchService {
                 ranked = keyword;
                 mode = "keyword_only";
             } else {
-                ranked = fuse(keyword, index.semantic(vector, ids));
-                mode = "hybrid";
+                try {
+                    ranked = fuse(keyword, index.semantic(vector, ids));
+                    mode = "hybrid";
+                } catch (RuntimeException ex) {
+                    log.warn("ES 语义搜索失败，保留关键词结果", ex);
+                    ranked = keyword;
+                    mode = "keyword_only";
+                }
             }
         } catch (RuntimeException ex) {
             log.warn("ES 搜索失败，降级为 MySQL 全文搜索", ex);

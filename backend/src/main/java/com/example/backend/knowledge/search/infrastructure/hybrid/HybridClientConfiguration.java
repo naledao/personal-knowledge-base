@@ -11,10 +11,14 @@ import org.springframework.web.client.RestClient;
 @ConditionalOnProperty(name="search.hybrid.enabled", havingValue="true")
 @EnableConfigurationProperties(HybridSearchProperties.class)
 public class HybridClientConfiguration {
-    static RestClient client(String url) {
+    /** 检索快速失败，同步允许较长的模型推理及索引写入时间。 */
+    static RestClient searchClient(String url) { return client(url, 5); }
+    static RestClient syncClient(String url) { return client(url, 60); }
+
+    private static RestClient client(String url, int readTimeoutSeconds) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
-        factory.setReadTimeout(Duration.ofSeconds(60));
+        factory.setReadTimeout(Duration.ofSeconds(readTimeoutSeconds));
         return RestClient.builder().baseUrl(url).requestFactory(factory).build();
     }
 }

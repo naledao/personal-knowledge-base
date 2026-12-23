@@ -33,6 +33,50 @@ class HybridSearchServiceTests {
         });
     }
 
+    @Test void hybridFusionRespectsLimit() {
+        var ids = List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L);
+        var vector = List.of(1.0);
+        when(repository.findEligibleIds(filter)).thenReturn(ids);
+        when(index.keyword("query", ids)).thenReturn(ids);
+        when(embedding.query("query")).thenReturn(vector);
+        when(index.semantic(vector, ids)).thenReturn(List.of(2L, 1L));
+        assertEquals(new HybridSearchService.Result("hybrid", List.of(1L, 2L)), service.search("query", filter, 2));
+        assertEquals(6, service.search("query", filter, null).questionIds().size());
+        assertEquals(6, service.search("query", filter, 100).questionIds().size());
+    }
+
+    @Test void semanticFailureRetainsKeywordResults() {
+        var ids = List.of(1L, 2L);
+        var vector = List.of(1.0);
+        when(repository.findEligibleIds(filter)).thenReturn(ids);
+        when(index.keyword("query", ids)).thenReturn(ids);
+        when(embedding.query("query")).thenReturn(vector);
+        when(index.semantic(vector, ids)).thenThrow(new IllegalStateException());
+        assertEquals(new HybridSearchService.Result("keyword_only", ids), service.search("query", filter, null));
+        verify(repository, never()).searchNaturalLanguage(anyString(), any(), anyInt());
+    }
+
+    @Test void validatesQueryAndLimitBoundaries() {
+        assertThrows(IllegalArgumentException.class, () -> service.search("", filter, 1));
+        assertThrows(IllegalArgumentException.class, () -> service.search("   ", filter, 1));
+        assertThrows(IllegalArgumentException.class, () -> service.search("a".repeat(501), filter, 1));
+        assertThrows(IllegalArgumentException.class, () -> service.search("query", filter, 0));
+        assertThrows(IllegalArgumentException.class, () -> service.search("query", filter, -1));
+        verifyNoInteractions(repository, index, embedding);
+        when(repository.findEligibleIds(filter)).thenReturn(List.of());
+        assertDoesNotThrow(() -> service.search("a".repeat(500), filter, 1));
+    }
+
+    @Test void unchangedSyncDoesNotRefresh() {
+        var question = new HybridQuestion(1, "title", "summary", "answer");
+        when(repository.findAllContent()).thenReturn(List.of(question));
+        when(index.hashes()).thenReturn(Map.of(1L, "same"));
+        when(embedding.contentHash(question.plainText())).thenReturn("same");
+        new HybridIndexSyncService(repository, index, embedding).synchronize();
+        verify(index, never()).refresh();
+        verify(index, never()).upsert(any(), anyString(), anyList());
+    }
+
     @Test void rrfPrioritizesSharedHits() {
         assertEquals(List.of(2L, 1L, 3L), HybridSearchService.fuse(List.of(1L, 2L), List.of(3L, 2L)));
     }
@@ -65,6 +109,7 @@ class HybridSearchServiceTests {
         verify(index).initialize();
         verify(index).upsert(second.plainText(), "new", List.of(1.0));
         verify(index).delete(3L);
+        verify(index, times(1)).refresh();
         verify(embedding, never()).document(first.plainText().embeddingText());
     }
     @Test void hashIncludesAnswerAndEmbeddingConfiguration() {

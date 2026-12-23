@@ -9,6 +9,7 @@ public interface HybridSearchIndex {
     Map<Long, String> hashes();
     void upsert(HybridQuestion question, String hash, List<Double> vector);
     void delete(long id);
+    void refresh();
     List<Long> keyword(String query, List<Long> ids);
     List<Long> semantic(List<Double> vector, List<Long> ids);
 }
