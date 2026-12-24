@@ -150,6 +150,7 @@ export async function importEsHistory(): Promise<HistoryImportSubmission> {
 }
 
 export interface HistoryImportProgress {
+  esDocumentCount: number | null
   enabled: boolean
   jobId: string | null
   state: 'IDLE' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED' | 'INTERRUPTED'

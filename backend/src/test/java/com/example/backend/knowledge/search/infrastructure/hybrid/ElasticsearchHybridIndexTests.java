@@ -37,7 +37,7 @@ class ElasticsearchHybridIndexTests {
                         new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
                 if (method.equals("HEAD")) { exchange.sendResponseHeaders(404, -1); return; }
                 int status = method.equals("DELETE") ? 404 : 200;
-                String json = path.endsWith("_search") ? "{\"hits\":{\"hits\":[{\"_id\":\"1\",\"_score\":1.0}]}}" : "{}";
+                String json = path.endsWith("_count") ? "{\"count\":3000000000}" : path.endsWith("_search") ? "{\"hits\":{\"hits\":[{\"_id\":\"1\",\"_score\":1.0}]}}" : "{}";
                 byte[] body = json.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status, body.length);
@@ -53,7 +53,8 @@ class ElasticsearchHybridIndexTests {
             index.refresh();
             assertEquals(List.of(1L), index.keyword("title", List.of(1L)));
             assertEquals(List.of(1L), index.semantic(List.of(0.5), List.of(1L)));
-            assertEquals(List.of("HEAD /questions", "PUT /questions", "PUT /questions/_doc/1", "DELETE /questions/_doc/1", "POST /questions/_refresh", "POST /questions/_search", "POST /questions/_search"), requests.stream().map(r -> r.method() + " " + r.path()).toList());
+            assertEquals(3000000000L, index.count());
+            assertEquals(List.of("HEAD /questions", "PUT /questions", "PUT /questions/_doc/1", "DELETE /questions/_doc/1", "POST /questions/_refresh", "POST /questions/_search", "POST /questions/_search", "GET /questions/_count"), requests.stream().map(r -> r.method() + " " + r.path()).toList());
             for (Request request : requests) assertEquals(expectedAuth, request.auth());
             String mapping = requests.get(1).body();
             assertTrue(mapping.contains("ik_max_word"));
@@ -79,6 +80,19 @@ class ElasticsearchHybridIndexTests {
         assertFalse(config.es().toString().contains(PASSWORD));
     }
 
+    @Test void missingIndexCountIsZero() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/questions/_count", exchange -> {
+            try { exchange.sendResponseHeaders(404, -1); }
+            finally { exchange.close(); }
+        });
+        server.start();
+        try {
+            var index = new ElasticsearchHybridIndex(properties("http://127.0.0.1:" + server.getAddress().getPort(), USER, PASSWORD));
+            assertEquals(0L, index.count());
+        } finally { server.stop(0); }
+    }
+
     @Test void serverErrorsDoNotExposeCredentials() throws Exception {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
@@ -91,7 +105,7 @@ class ElasticsearchHybridIndexTests {
         server.start();
         try {
             var index = new ElasticsearchHybridIndex(properties("http://127.0.0.1:" + server.getAddress().getPort(), USER, PASSWORD));
-            var error = assertThrows(IllegalStateException.class, index::refresh);
+            var error = assertThrows(IllegalStateException.class, index::count);
             assertTrue(error.getMessage().contains("401"));
             assertFalse(error.toString().contains(PASSWORD));
             assertFalse(error.toString().contains(AUTH));

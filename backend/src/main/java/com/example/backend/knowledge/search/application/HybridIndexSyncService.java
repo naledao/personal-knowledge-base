@@ -25,6 +25,16 @@ public class HybridIndexSyncService {
         this.records = records;
     }
 
+    /** 独立查询 ES 题数，失败时不影响导入状态。 */
+    public Long documentCount() {
+        try {
+            return index.count();
+        } catch (RuntimeException ex) {
+            log.warn("ES 题数查询失败：{}", ex.getClass().getSimpleName());
+            return null;
+        }
+    }
+
     /** 先校验全部原始 ID，再按删除、新增、修改的优先级合并。 */
     public Map<Long, Operation> prepare(List<Long> added, List<Long> updated, List<Long> deleted) {
         Map<Long, Operation> operations = new LinkedHashMap<>();

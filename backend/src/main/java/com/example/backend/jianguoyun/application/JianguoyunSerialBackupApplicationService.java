@@ -32,7 +32,9 @@ public class JianguoyunSerialBackupApplicationService {
     }
 
     public com.example.backend.knowledge.search.domain.model.HistoryImportProgress historyImportStatus() {
-        return historyProgress.status(hybridIndexSyncService != null);
+        var progress = historyProgress.status(hybridIndexSyncService != null);
+        // 先释放进度服务的锁，再执行外部 ES 请求。
+        return progress.enabled() ? progress.withEsDocumentCount(hybridIndexSyncService.documentCount()) : progress;
     }
 
     @Autowired(required = false)

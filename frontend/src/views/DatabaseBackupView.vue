@@ -253,6 +253,7 @@ onUnmounted(() => {
       </div>
       <div v-if="importProgress" class="import-progress" role="status">
         <div v-if="!importProgress.enabled">混合搜索未启用</div>
+        <div v-else>{{ typeof importProgress.esDocumentCount === 'number' ? `ES 已索引 ${importProgress.esDocumentCount} 题` : 'ES 题数暂不可用' }}</div>
         <span class="status-pill" :class="importProgress.state === 'SUCCEEDED' ? 'is-ok' : 'is-idle'">{{ importLabels[importProgress.state] }}</span>
         <progress v-if="importProgress.total !== null && importProgress.total > 0" :value="importProgress.processed" :max="importProgress.total" aria-label="历史题目导入进度" />
         <div>总数 {{ importProgress.total ?? '—' }} · 已处理 {{ importProgress.processed }} · 成功 {{ importProgress.succeeded }} · 失败 {{ importProgress.failed }}</div>
@@ -279,6 +280,7 @@ onUnmounted(() => {
         <li>用于初始化或重建全部现存题目的 ES 索引，并重试历史待同步记录。</li>
         <li>需要启用混合搜索，无需连接坚果云；与备份任务共用后台串行队列。</li>
         <li>提交成功仅表示任务已受理，不代表导入已经完成。</li>
+        <li>ES 题数为当前索引中可搜索的文档数量，随状态刷新更新，查询失败不影响导入操作。</li>
         <li>仅保留最近一次导入进度；服务重启会中断进行中的导入，重新导入将从头开始。</li>
       </ul>
       <template #footer>

@@ -68,6 +68,35 @@ class HybridHistoryImportSecurityTests {
     }
 
     @Test
+    void countFailureAndDisabledSearchKeepStatusAvailable() throws Exception {
+        var progress = mock(com.example.backend.knowledge.search.domain.repository.HistoryImportProgressRepository.class);
+        var progressService = new com.example.backend.knowledge.search.application.HistoryImportProgressService(progress);
+        var index = mock(com.example.backend.knowledge.search.application.HybridSearchIndex.class);
+        var sync = new com.example.backend.knowledge.search.application.HybridIndexSyncService(null, index, null, null);
+        var actual = new JianguoyunSerialBackupApplicationService(null, null, null);
+        actual.setHistoryProgress(progressService);
+        when(service.historyImportStatus()).thenAnswer(invocation -> actual.historyImportStatus());
+        String path = PATH + "/status";
+        mvc.perform(get(path).servletPath(path).header("Authorization", "Bearer test-secret"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.esDocumentCount").value(org.hamcrest.Matchers.nullValue()));
+        verifyNoInteractions(index);
+        actual.setHybridIndexSyncService(sync);
+        when(index.count()).thenAnswer(invocation -> {
+            org.junit.jupiter.api.Assertions.assertFalse(Thread.holdsLock(progressService));
+            org.junit.jupiter.api.Assertions.assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return 42L;
+        }).thenThrow(new IllegalStateException("模拟 ES 不可达"));
+        mvc.perform(get(path).servletPath(path).header("Authorization", "Bearer test-secret"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.esDocumentCount").value(42));
+        mvc.perform(get(path).servletPath(path).header("Authorization", "Bearer test-secret"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.state").value("IDLE"))
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.esDocumentCount").value(org.hamcrest.Matchers.nullValue()));
+        verify(index, times(2)).count();
+    }
+
+    @Test
     void validKeyReturnsAcceptedSubmission() throws Exception {
         when(service.submitHistoryImport()).thenReturn(new JianguoyunBackupSubmission(
                 "ACCEPTED", 2, Instant.parse("2026-12-23T00:00:00Z"), "ES 历史导入任务已提交"));

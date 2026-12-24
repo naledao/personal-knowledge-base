@@ -47,6 +47,21 @@ public class ElasticsearchHybridIndex implements HybridSearchIndex {
         syncClient.post().uri("/{index}/_refresh", index).retrieve().toBodilessEntity();
     }
 
+    public record CountResponse(Long count) {}
+
+    /** 查询当前可搜索的题目数量，不创建索引。 */
+    public long count() {
+        try {
+            var response = searchClient.get().uri("/{index}/_count", index).retrieve().body(CountResponse.class);
+            if (response == null || response.count() == null || response.count() < 0) {
+                throw new IllegalStateException("ES 未返回有效题目数量");
+            }
+            return response.count();
+        } catch (EsNotFoundException ex) {
+            return 0L;
+        }
+    }
+
     /** 分批过滤 ID，避免超过 ES 默认 terms 数量限制；各批按原始得分归并。 */
     private Map<String,Object> filter(List<Long> ids) {
         return Map.of("terms", Map.of("id", ids));
