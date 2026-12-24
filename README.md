@@ -229,4 +229,6 @@ ES 用户名与密码必须同时配置或同时留空；配置后所有 ES 请�
 
 调用 `backup_database(addedIds, updatedIds, deletedIds)` 提交坚果云串行备份。启用混合搜索时，先按题目记录 PENDING，备份成功后仅同步指定 ID 及历史 PENDING ID，单题成功标记 COMPLETED，失败保留 PENDING；空列表或关闭混合搜索时仅备份。网页端直接修改不会自动同步。历史题目可由用户明确授权后手动调用 MCP 工具 `import_es_history`（无参数），或在网页「数据库备份」页面点击「导入历史题目」（POST `/api/search/import-history`，Bearer API Key 鉴权），独立于备份后台串行导入；修改向量维度时使用新索引名称后手动导入。ES 与 Ollama 应部署在可信网络内，不直接暴露到公网。
 
+历史导入进度通过 V21 迁移持久化，仅保留最近一次任务。GET `/api/search/import-history/status` 使用 Bearer API Key 鉴权，返回任务状态、处理总数、成功失败计数及最多 10 个失败题目 ID。网页每 2 秒查询进行中的任务，重复提交不会重复入队。单实例部署下，服务重启后遗留的排队或运行任务标记为 INTERRUPTED，需手动重新导入，不支持断点续传。
+
 网页顶部、首页和搜索页默认使用关键词搜索，可手动切换智能搜索（GET `/api/search?mode=smart`）。智能模式仅返回题目，支持条目类型、标签和星标过滤，融合排名最多 30 条并分页；响应 engine 区分 hybrid、keyword_only、mysql_fallback 和 disabled。未启用混合搜索时回退关键词搜题，未同步的题目可通过关键词搜索或历史题目导入补齐。MCP 混合搜索仍最多返回 6 条。

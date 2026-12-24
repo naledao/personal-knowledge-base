@@ -23,6 +23,11 @@ public class HybridHistoryImportController {
         return service.submitHistoryImport();
     }
 
+    @org.springframework.web.bind.annotation.GetMapping("/api/search/import-history/status")
+    public com.example.backend.knowledge.search.domain.model.HistoryImportProgress status() {
+        return service.historyImportStatus();
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ProblemDetail handleDisabled(IllegalStateException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());

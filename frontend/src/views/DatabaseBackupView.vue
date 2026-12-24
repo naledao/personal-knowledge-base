@@ -9,13 +9,15 @@ import {
   LoaderCircle,
   RefreshCw,
 } from '@lucide/vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   backupDatabaseToJianguoyun,
   extractJianguoyunError,
   getJianguoyunStatus,
   importEsHistory,
+  getHistoryImportProgress,
+  type HistoryImportProgress,
   type HistoryImportSubmission,
   type JianguoyunAuthStatus,
   type JianguoyunDatabaseBackupResult,
@@ -35,14 +37,42 @@ const importingHistory = ref(false)
 const importResult = ref<HistoryImportSubmission | null>(null)
 const importError = ref('')
 
-// 导入独立于坚果云连接，仅在请求受理期间禁止重复提交。
+const importProgress = ref<HistoryImportProgress | null>(null)
+const importActive = computed(() => ['QUEUED', 'RUNNING'].includes(importProgress.value?.state ?? ''))
+const importLabels: Record<HistoryImportProgress['state'], string> = {
+  IDLE: '尚未导入', QUEUED: '排队中', RUNNING: '导入中', SUCCEEDED: '导入完成',
+  PARTIAL: '部分失败', FAILED: '导入失败', INTERRUPTED: '已中断，请重新导入',
+}
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
+let statusRequest: Promise<void> | null = null
+function loadImportProgress(): Promise<void> {
+  if (statusRequest) return statusRequest
+  clearTimeout(pollTimer)
+  statusRequest = (async () => {
+    try {
+      const progress = await getHistoryImportProgress()
+      if (!disposed) { importProgress.value = progress; importError.value = "" }
+    } catch (err) {
+      if (!disposed) importError.value = extractJianguoyunError(err, '无法查询导入进度。')
+    } finally {
+      statusRequest = null
+      if (!disposed && importActive.value) pollTimer = setTimeout(() => void loadImportProgress(), 2000)
+    }
+  })()
+  return statusRequest
+}
+
+// 导入独立于坚果云连接，进行中禁止重复提交。
 async function handleHistoryImport() {
-  if (importingHistory.value) return
+  if (importingHistory.value || importActive.value || importProgress.value?.enabled === false) return
   importingHistory.value = true
   importResult.value = null
   importError.value = ''
   try {
     importResult.value = await importEsHistory()
+    if (statusRequest) await statusRequest
+    await loadImportProgress()
   } catch (err) {
     importError.value = extractJianguoyunError(err, '历史题目导入提交失败，请稍后重试。')
   } finally {
@@ -105,6 +135,11 @@ async function handleBackupDatabase() {
 
 onMounted(() => {
   void loadStatus()
+  void loadImportProgress()
+})
+onUnmounted(() => {
+  disposed = true
+  clearTimeout(pollTimer)
 })
 </script>
 
@@ -214,14 +249,23 @@ onMounted(() => {
         <AlertCircle :size="16" />
         <span>{{ importError }}</span>
       </div>
-      <div v-if="importResult" class="backup-success" role="status">
+      <div v-if="importProgress" class="import-progress" role="status">
+        <div v-if="!importProgress.enabled">混合搜索未启用</div>
+        <span class="status-pill" :class="importProgress.state === 'SUCCEEDED' ? 'is-ok' : 'is-idle'">{{ importLabels[importProgress.state] }}</span>
+        <progress v-if="importProgress.total !== null && importProgress.total > 0" :value="importProgress.processed" :max="importProgress.total" aria-label="历史题目导入进度" />
+        <div>总数 {{ importProgress.total ?? '—' }} · 已处理 {{ importProgress.processed }} · 成功 {{ importProgress.succeeded }} · 失败 {{ importProgress.failed }}</div>
+        <div v-if="importProgress.state === 'QUEUED'">提交时前方任务：{{ importProgress.tasksAheadAtSubmit }}</div>
+        <div v-if="importProgress.message && importProgress.state === 'FAILED'">{{ importProgress.message }}</div>
+        <div v-if="importProgress.failedIds.length">失败题目 ID：{{ importProgress.failedIds.join('、') }}</div>
+      </div>
+      <div v-if="importResult && !importProgress" class="backup-success" role="status">
         <div class="backup-success-head">
           <CheckCircle2 :size="16" />
           <span>{{ importResult.message }}（前方任务：{{ importResult.pendingTasksAhead }}）</span>
         </div>
       </div>
       <div class="action-bar">
-        <button type="button" class="primary-btn" :disabled="importingHistory" @click="handleHistoryImport">
+        <button type="button" class="primary-btn" :disabled="importingHistory || importActive || !importProgress?.enabled" @click="handleHistoryImport">
           <LoaderCircle v-if="importingHistory" :size="16" class="is-spin" />
           <Database v-else :size="16" />
           <span>{{ importingHistory ? '正在提交…' : '导入历史题目' }}</span>
@@ -233,6 +277,7 @@ onMounted(() => {
         <li>用于初始化或重建全部现存题目的 ES 索引，并重试历史待同步记录。</li>
         <li>需要启用混合搜索，无需连接坚果云；与备份任务共用后台串行队列。</li>
         <li>提交成功仅表示任务已受理，不代表导入已经完成。</li>
+        <li>仅保留最近一次导入进度；服务重启会中断进行中的导入，重新导入将从头开始。</li>
       </ul>
       <template #footer>
         <button type="button" class="primary-btn" @click="showImportHelp = false">我知道了</button>
@@ -533,6 +578,9 @@ code.meta-value,
   display: flex;
   align-items: center;
 }
+
+.import-progress { display: grid; gap: 10px; margin: 12px 0; font-size: 13px; }
+.import-progress progress { width: 100%; height: 12px; }
 
 .help-list {
   margin: 0;

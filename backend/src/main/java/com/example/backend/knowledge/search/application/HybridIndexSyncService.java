@@ -74,6 +74,10 @@ public class HybridIndexSyncService {
 
     /** 手动历史导入复用全量正文，并处理已不存在的历史待同步题目。 */
     public void importHistory() {
+        importHistory(new HistoryImportProgressService.Observer() {});
+    }
+
+    public void importHistory(HistoryImportProgressService.Observer observer) {
         Map<Long, HybridQuestion> current = new LinkedHashMap<>();
         repository.findAllContent().forEach(q -> current.put(q.id(), q));
         Map<Long, Operation> operations = new LinkedHashMap<>();
@@ -81,14 +85,15 @@ public class HybridIndexSyncService {
         record(operations);
         Map<Long, Long> pending = pendingSnapshot();
         current.keySet().forEach(id -> pending.putIfAbsent(id, 0L));
-        synchronizeSnapshot(pending, current);
+        observer.total(pending.size());
+        synchronizeSnapshot(pending, current, observer);
     }
 
     private void synchronizeSnapshot(Map<Long, Long> pending) {
-        synchronizeSnapshot(pending, null);
+        synchronizeSnapshot(pending, null, new HistoryImportProgressService.Observer() {});
     }
 
-    private void synchronizeSnapshot(Map<Long, Long> pending, Map<Long, HybridQuestion> imported) {
+    private void synchronizeSnapshot(Map<Long, Long> pending, Map<Long, HybridQuestion> imported, HistoryImportProgressService.Observer observer) {
         if (pending.isEmpty()) return;
         Map<Long, HybridQuestion> current = imported == null ? new HashMap<>() : imported;
         try {
@@ -99,7 +104,7 @@ public class HybridIndexSyncService {
                 repository.findByIds(missingIds).forEach(q -> current.put(q.id(), q));
             }
         } catch (RuntimeException ex) {
-            pending.forEach((id, recordId) -> fail(id, recordId, ex.toString()));
+            pending.forEach((id, recordId) -> { fail(id, recordId, ex.toString()); observer.processed(id, false); });
             log.warn("ES 定向同步初始化失败", ex);
             return;
         }
@@ -114,8 +119,10 @@ public class HybridIndexSyncService {
                     index.upsert(question, embedding.contentHash(question), embedding.document(question.embeddingText()));
                 }
                 succeeded.put(id, recordId);
+                observer.processed(id, true);
             } catch (RuntimeException ex) {
                 fail(id, recordId, ex.toString());
+                observer.processed(id, false);
                 log.warn("ES 同步题目 {} 失败", id, ex);
             }
         });
@@ -124,6 +131,7 @@ public class HybridIndexSyncService {
             index.refresh();
         } catch (RuntimeException ex) {
             succeeded.forEach((id, recordId) -> fail(id, recordId, ex.toString()));
+            observer.refreshFailed(new ArrayList<>(succeeded.keySet()));
             log.warn("ES 刷新失败", ex);
             return;
         }

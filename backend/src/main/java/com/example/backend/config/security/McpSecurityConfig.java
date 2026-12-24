@@ -33,6 +33,7 @@ public class McpSecurityConfig {
                         .requestMatchers("/api/mcp-setup", "/api/mcp-setup/**").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.GET, "/api/categories", "/api/categories/**", "/api/topics", "/api/topics/**", "/api/questions", "/api/questions/**", "/api/tags", "/api/search", "/api/search/hot-keywords").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.POST, "/api/search/import-history").hasRole("MCP_AGENT")
+                        .requestMatchers(HttpMethod.GET, "/api/search/import-history/status").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.PATCH, "/api/questions/*/star", "/api/questions/*/pin", "/api/knowledge/questions/*/star", "/api/knowledge/questions/*/pin").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.ico", "/assets/**", "/categories/**", "/topics/**", "/questions/**", "/entries/**", "/search", "/api-key", "/jianguoyun", "/database-backup", "/study-profiles").permitAll()
                         .anyRequest().denyAll())

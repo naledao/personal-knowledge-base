@@ -24,6 +24,16 @@ public class JianguoyunSerialBackupApplicationService {
     private final JianguoyunDatabaseBackupApplicationService backupService;
     private final BackupTaskExecutor taskExecutor;
     private HybridIndexSyncService hybridIndexSyncService;
+    private com.example.backend.knowledge.search.application.HistoryImportProgressService historyProgress;
+
+    @Autowired(required = false)
+    public void setHistoryProgress(com.example.backend.knowledge.search.application.HistoryImportProgressService service) {
+        this.historyProgress = service;
+    }
+
+    public com.example.backend.knowledge.search.domain.model.HistoryImportProgress historyImportStatus() {
+        return historyProgress.status(hybridIndexSyncService != null);
+    }
 
     @Autowired(required = false)
     public void setHybridIndexSyncService(HybridIndexSyncService service) {
@@ -73,12 +83,7 @@ public class JianguoyunSerialBackupApplicationService {
     public JianguoyunBackupSubmission submitHistoryImport() {
         var sync = hybridIndexSyncService;
         if (sync == null) throw new IllegalStateException("混合搜索未启用");
-        int pendingAhead = taskExecutor.pendingTaskCount();
-        taskExecutor.execute(() -> {
-            try { sync.importHistory(); }
-            catch (RuntimeException ex) { log.warn("ES 历史导入失败", ex); }
-        });
-        return new JianguoyunBackupSubmission("ACCEPTED", pendingAhead, Instant.now(), "ES 历史导入任务已提交");
+        return historyProgress.submit(taskExecutor, sync);
     }
 
     /** 在线程池线程中执行备份；任何异常都只记录日志，避免影响后续排队任务。 */

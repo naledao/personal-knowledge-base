@@ -257,9 +257,11 @@ class JianguoyunSerialBackupApplicationServiceTests {
         var sync = mock(HybridIndexSyncService.class);
         var service = newService(5);
         service.setHybridIndexSyncService(sync);
+        var progress = mock(com.example.backend.knowledge.search.domain.repository.HistoryImportProgressRepository.class);
+        service.setHistoryProgress(new com.example.backend.knowledge.search.application.HistoryImportProgressService(progress));
         assertEquals("ACCEPTED", service.submitHistoryImport().status());
         executor.destroy();
-        verify(sync).importHistory();
+        verify(sync).importHistory(org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.verifyNoInteractions(authService, backupService);
     }
 }

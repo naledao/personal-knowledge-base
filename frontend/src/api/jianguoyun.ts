@@ -148,3 +148,25 @@ export async function importEsHistory(): Promise<HistoryImportSubmission> {
   const { data } = await client.post<HistoryImportSubmission>('/search/import-history')
   return data
 }
+
+export interface HistoryImportProgress {
+  enabled: boolean
+  jobId: string | null
+  state: 'IDLE' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED' | 'INTERRUPTED'
+  total: number | null
+  processed: number
+  succeeded: number
+  failed: number
+  failedIds: number[]
+  tasksAheadAtSubmit: number
+  submittedAt: string | null
+  startedAt: string | null
+  finishedAt: string | null
+  updatedAt: string | null
+  message: string
+}
+
+export async function getHistoryImportProgress(): Promise<HistoryImportProgress> {
+  const { data } = await client.get<HistoryImportProgress>('/search/import-history/status')
+  return data
+}

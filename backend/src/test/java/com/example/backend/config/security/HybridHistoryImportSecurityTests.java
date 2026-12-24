@@ -2,6 +2,7 @@ package com.example.backend.config.security;
 
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.example.backend.jianguoyun.application.JianguoyunSerialBackupApplicationService;
@@ -52,6 +53,18 @@ class HybridHistoryImportSecurityTests {
     void setUp() {
         reset(service);
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(securityFilter).build();
+    }
+
+    @Test
+    void statusRequiresValidKey() throws Exception {
+        String path = PATH + "/status";
+        mvc.perform(get(path).servletPath(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).servletPath(path).header("Authorization", "Bearer wrong-secret")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+        when(service.historyImportStatus()).thenReturn(com.example.backend.knowledge.search.domain.model.HistoryImportProgress.idle(true));
+        mvc.perform(get(path).servletPath(path).header("Authorization", "Bearer test-secret"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.state").value("IDLE"))
+                .andExpect(jsonPath("$.enabled").value(true));
     }
 
     @Test
