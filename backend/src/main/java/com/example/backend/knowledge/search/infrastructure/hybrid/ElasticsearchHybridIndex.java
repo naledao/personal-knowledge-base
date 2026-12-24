@@ -6,7 +6,7 @@ import java.util.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.HttpClientErrorException;
+import com.example.backend.knowledge.search.infrastructure.hybrid.HybridClientConfiguration.EsNotFoundException;
 
 @Component
 @ConditionalOnProperty(name="search.hybrid.enabled", havingValue="true")
@@ -16,8 +16,8 @@ public class ElasticsearchHybridIndex implements HybridSearchIndex {
     private final String index;
     private final int dimensions;
     public ElasticsearchHybridIndex(HybridSearchProperties properties) {
-        syncClient = HybridClientConfiguration.syncClient(properties.es().url());
-        searchClient = HybridClientConfiguration.searchClient(properties.es().url());
+        syncClient = HybridClientConfiguration.esClient(properties.es(), 60);
+        searchClient = HybridClientConfiguration.esClient(properties.es(), 5);
         index = properties.es().index();
         dimensions = properties.ollama().dimensions();
     }
@@ -25,7 +25,7 @@ public class ElasticsearchHybridIndex implements HybridSearchIndex {
     public void initialize() {
         try {
             syncClient.head().uri("/{index}", index).retrieve().toBodilessEntity();
-        } catch (HttpClientErrorException.NotFound ex) {
+        } catch (EsNotFoundException ex) {
             var text = Map.of("type", "text", "analyzer", "ik_max_word", "search_analyzer", "ik_smart");
             var fields = Map.of("id", Map.of("type", "long"), "title", text, "summary", text, "answer", text,
                     "contentHash", Map.of("type", "keyword"), "vector", Map.of("type", "dense_vector", "dims", dimensions, "index", true, "similarity", "cosine"));
@@ -40,7 +40,7 @@ public class ElasticsearchHybridIndex implements HybridSearchIndex {
     public void delete(long id) {
         try {
             syncClient.delete().uri("/{index}/_doc/{id}", index, id).retrieve().toBodilessEntity();
-        } catch (HttpClientErrorException.NotFound ignored) { /* 已删除，保持幂等。 */ }
+        } catch (EsNotFoundException ignored) { /* 已删除，保持幂等。 */ }
     }
 
     public void refresh() {

@@ -151,6 +151,8 @@ search:
     es:
       url: ${SEARCH_HYBRID_ES_URL:http://127.0.0.1:9200}
       index: ${SEARCH_HYBRID_ES_INDEX:knowledge-questions}
+      username: "${SEARCH_HYBRID_ES_USERNAME:}"
+      password: "${SEARCH_HYBRID_ES_PASSWORD:}"
     ollama:
       base-url: ${SEARCH_HYBRID_OLLAMA_BASE_URL:http://127.0.0.1:11434}
       model: ${SEARCH_HYBRID_OLLAMA_MODEL:embeddinggemma}

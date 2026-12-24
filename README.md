@@ -213,11 +213,14 @@ Android/app/build/outputs/apk/debug/app-debug.apk
 | SEARCH_HYBRID_EMBEDDING_MAX_INPUT_CHARS | 900（仅 OpenAI 模式使用） |
 | SEARCH_HYBRID_ES_URL | http://127.0.0.1:9200 |
 | SEARCH_HYBRID_ES_INDEX | knowledge-questions |
-| SEARCH_HYBRID_OLLAMA_BASE_URL | http://127.0.0.1:11434 |
+| SEARCH_HYBRID_ES_USERNAME | 空 |
+| SEARCH_HYBRID_ES_PASSWORD | 空 || SEARCH_HYBRID_OLLAMA_BASE_URL | http://127.0.0.1:11434 |
 | SEARCH_HYBRID_OLLAMA_MODEL | embeddinggemma |
 | SEARCH_HYBRID_OLLAMA_DIMENSIONS | 768 |
 | SEARCH_HYBRID_OLLAMA_QUERY_PREFIX | task: search result \| query: |
 | SEARCH_HYBRID_OLLAMA_DOCUMENT_PREFIX | title: none \| text: |
+
+ES 用户名与密码必须同时配置或同时留空；配置后所有 ES 请求使用 HTTP Basic 鉴权。密码通过环境变量注入，不得提交到仓库。HTTP Basic 不提供传输加密，应使用 HTTPS 或可信的本地转发通道。
 
 默认使用 Ollama。OpenAI 兼容模式复用上述 SEARCH_HYBRID_OLLAMA_* 连接与模型配置：将 provider 设为 openai，base URL 设为 http://127.0.0.1:11435（也可包含 /v1），model 设为服务端实际模型名称（如 bge-m3），dimensions 设为 1024，两个 prefix 均设为空字符串。API Key 通过环境变量安全注入，留空时不发送 Authorization 请求头，禁止将真实密钥提交到仓库。OpenAI 模式按 Unicode 码点预截断输入，仅在 HTTP 400/500 明确返回 too large to process 时减半重试，最多两次。切换提供方或截断长度后需重新生成对应向量。
 

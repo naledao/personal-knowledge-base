@@ -1,6 +1,7 @@
 package com.example.backend.knowledge.search.infrastructure.hybrid;
 
 import java.time.Duration;
+import java.nio.charset.StandardCharsets;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
@@ -24,6 +25,33 @@ public class HybridClientConfiguration {
     /** 检索快速失败，同步允许较长的模型推理及索引写入时间。 */
     static RestClient searchClient(String url) { return client(url, 5); }
     static RestClient syncClient(String url) { return client(url, 60); }
+
+    static RestClient esClient(HybridSearchProperties.Es es, int readTimeoutSeconds) {
+        var builder = client(es.url(), readTimeoutSeconds).mutate();
+        if (es.hasCredentials()) {
+            builder.defaultHeaders(headers -> headers.setBasicAuth(es.username(), es.password(), StandardCharsets.UTF_8));
+        }
+        // 丢弃服务端错误正文及原始异常，防止凭据被回显到业务日志。
+        builder.defaultStatusHandler(status -> status.isError(),
+                (request, response) -> {
+                    int status = response.getStatusCode().value();
+                    if (status == 404) throw new EsNotFoundException();
+                    throw new IllegalStateException("ES 请求失败，HTTP " + status);
+                });
+        builder.requestInterceptor((request, body, execution) -> {
+            try {
+                return execution.execute(request, body);
+            } catch (java.io.IOException | RuntimeException ex) {
+                // 不保留可能包含请求头或凭据的原始异常。
+                throw new IllegalStateException("ES 请求传输失败：" + ex.getClass().getSimpleName());
+            }
+        });
+        return builder.build();
+    }
+
+    static final class EsNotFoundException extends IllegalStateException {
+        EsNotFoundException() { super("ES 请求失败，HTTP 404"); }
+    }
 
     private static RestClient client(String url, int readTimeoutSeconds) {
         var factory = new SimpleClientHttpRequestFactory();
