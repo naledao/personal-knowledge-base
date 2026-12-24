@@ -54,6 +54,16 @@ public class MyBatisKnowledgeSearchRepository implements KnowledgeSearchReposito
     }
 
     @Override
+    public List<KnowledgeSearchCandidate> findQuestionsByIds(List<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        Map<Long, KnowledgeSearchCandidate> byId = new HashMap<>();
+        for (KnowledgeSearchRow row : mapper.findQuestionsByIds(ids)) {
+            byId.put(row.getId(), row.toCandidate(KnowledgeSearchKind.QUESTION));
+        }
+        return ids.stream().distinct().filter(byId::containsKey).map(byId::get).toList();
+    }
+
+    @Override
     public Optional<KnowledgeSearchCandidate> findQuestionById(long id) {
         KnowledgeSearchRow row = mapper.findQuestionById(id);
         return Optional.ofNullable(row).map(r -> r.toCandidate(KnowledgeSearchKind.QUESTION));

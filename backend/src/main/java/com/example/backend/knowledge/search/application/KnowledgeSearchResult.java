@@ -5,7 +5,14 @@ import java.util.List;
 /** 搜索接口响应：当前页结果、各类型命中数及分页信息。 */
 public record KnowledgeSearchResult(String keyword, String mode, List<String> terms, String type,
                                     int page, int size, int total, int totalPages,
-                                    Counts counts, boolean truncated, List<Hit> items) {
+                                    Counts counts, boolean truncated, List<Hit> items, String engine) {
+
+    /** 保留旧模式响应构造器。 */
+    public KnowledgeSearchResult(String keyword, String mode, List<String> terms, String type,
+                                 int page, int size, int total, int totalPages,
+                                 Counts counts, boolean truncated, List<Hit> items) {
+        this(keyword, mode, terms, type, page, size, total, totalPages, counts, truncated, items, null);
+    }
 
     /** 各类型命中数，前端筛选标签直接展示，无需额外请求。 */
     public record Counts(int all, int category, int topic, int question) { }

@@ -3,6 +3,9 @@ package com.example.backend.knowledge.search.interfaces.rest;
 import com.example.backend.knowledge.search.application.HotSearchKeywordService;
 import com.example.backend.knowledge.search.application.KnowledgeSearchResult;
 import com.example.backend.knowledge.search.application.KnowledgeSearchService;
+import com.example.backend.knowledge.search.application.SmartSearchService;
+import com.example.backend.knowledge.search.domain.model.SearchMode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -21,8 +24,16 @@ public class KnowledgeSearchController {
 
     private final KnowledgeSearchService searchService;
     private final HotSearchKeywordService hotKeywordService;
+    private final SmartSearchService smartSearchService;
 
     public KnowledgeSearchController(KnowledgeSearchService searchService, HotSearchKeywordService hotKeywordService) {
+        this(searchService, hotKeywordService, null);
+    }
+
+    @Autowired
+    public KnowledgeSearchController(KnowledgeSearchService searchService, HotSearchKeywordService hotKeywordService,
+                                     SmartSearchService smartSearchService) {
+        this.smartSearchService = smartSearchService;
         this.searchService = searchService;
         this.hotKeywordService = hotKeywordService;
     }
@@ -36,6 +47,9 @@ public class KnowledgeSearchController {
                                         @RequestParam(required = false) Boolean starred,
                                         @RequestParam(defaultValue = "1") int page,
                                         @RequestParam(defaultValue = "10") int size) {
+        if (SearchMode.fromValue(mode) == SearchMode.SMART) {
+            return smartSearchService.search(keyword, entryType, tag, starred, page, size);
+        }
         KnowledgeSearchResult result = (entryType == null && tag == null && starred == null)
                 ? searchService.search(keyword, mode, type, page, size)
                 : searchService.search(keyword, mode, type, entryType, tag, starred, page, size);

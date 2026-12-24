@@ -27,6 +27,24 @@ class KnowledgeSearchServiceTests {
     }
 
     @Test
+    void smartPaginationPreservesRankingAndSkipsMissingQuestions() {
+        var ids = List.of(9L, 8L, 7L, 6L);
+        when(repository.findQuestionsByIds(ids)).thenReturn(List.of(
+                candidate(KnowledgeSearchKind.QUESTION, 9, "语义匹配", null),
+                candidate(KnowledgeSearchKind.QUESTION, 7, "Redis", null),
+                candidate(KnowledgeSearchKind.QUESTION, 6, "Redis 事务", null)));
+        var first = service.assembleSmart("Redis", ids, "hybrid", 1, 2);
+        var second = service.assembleSmart("Redis", ids, "hybrid", 99, 2);
+        assertThat(first.items()).extracting(KnowledgeSearchResult.Hit::id).containsExactly(9L, 7L);
+        assertThat(second.items()).extracting(KnowledgeSearchResult.Hit::id).containsExactly(6L);
+        assertThat(second.page()).isEqualTo(2);
+        assertThat(second.total()).isEqualTo(3);
+        assertThat(second.counts()).isEqualTo(new KnowledgeSearchResult.Counts(3, 0, 0, 3));
+        verify(repository).findQuestionBodies(List.of(9L, 7L));
+        verify(repository).findQuestionBodies(List.of(6L));
+    }
+
+    @Test
     void normalizesTermsAndUsesLongestAsLead() {
         service.search("  Redis   redis  持久化 ", "all", 1, 10);
         verify(repository).search(KnowledgeSearchKind.QUESTION, List.of("redis", "持久化"), "redis",

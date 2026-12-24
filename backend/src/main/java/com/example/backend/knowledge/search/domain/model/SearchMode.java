@@ -9,7 +9,9 @@ public enum SearchMode {
     /** 普通关键词搜索：按空格分词进行多词 AND 模糊匹配。 */
     KEYWORD("keyword"),
     /** 精确搜索：目前仅支持按问题主键 ID 精确查找。 */
-    EXACT("exact");
+    EXACT("exact"),
+    /** 智能搜索：融合关键词与语义排名。 */
+    SMART("smart");
 
     private final String value;
 

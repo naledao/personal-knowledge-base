@@ -22,8 +22,17 @@ public class HybridSearchService {
     public record Result(String mode, List<Long> questionIds) {}
 
     public Result search(String query, HybridSearchFilter filter, Integer requestedLimit) {
-        if (query == null || query.isBlank() || query.codePointCount(0, query.length()) > 500) throw new IllegalArgumentException("query 必须为1至500字符");
         int limit = requestedLimit == null ? 6 : Math.min(6, requestedLimit);
+        return rank(query, filter, limit);
+    }
+
+    /** 网页端使用同一融合排名，最多保留 30 条；MCP 上限保持不变。 */
+    public Result searchForWeb(String query, HybridSearchFilter filter) {
+        return rank(query, filter, 30);
+    }
+
+    private Result rank(String query, HybridSearchFilter filter, int limit) {
+        if (query == null || query.isBlank() || query.codePointCount(0, query.length()) > 500) throw new IllegalArgumentException("query 必须为1至500字符");
         if (limit < 1) throw new IllegalArgumentException("limit 必须大于0");
         List<Long> ids = repository.findEligibleIds(filter);
         if (ids.isEmpty()) return new Result("hybrid", List.of());

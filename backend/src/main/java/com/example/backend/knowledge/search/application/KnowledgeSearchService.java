@@ -74,6 +74,22 @@ public class KnowledgeSearchService {
         return searchByKeywords(query, filter, normalizedEntryType, normalizedTag, starred, page, size);
     }
 
+    /** 按融合排名分页，仅为当前页加载正文与标签，跳过已不存在的题目。 */
+    @Transactional(readOnly = true)
+    public KnowledgeSearchResult assembleSmart(String keyword, List<Long> ids, String engine, int page, int size) {
+        List<KnowledgeSearchCandidate> candidates = repository.findQuestionsByIds(ids);
+        int total = candidates.size();
+        int totalPages = Math.max(1, (total + size - 1) / size);
+        int currentPage = Math.min(page, totalPages);
+        int from = (currentPage - 1) * size;
+        List<String> terms = SearchQuery.parseTerms(keyword);
+        List<KnowledgeSearchResult.Hit> hits = candidates.subList(from, Math.min(total, from + size))
+                .stream().map(candidate -> toRankedHit(candidate, terms)).toList();
+        return new KnowledgeSearchResult(keyword, "smart", terms, "question", currentPage, size, total,
+                totalPages, new KnowledgeSearchResult.Counts(total, 0, 0, total), false,
+                attachTags(attachQuestionBodies(hits, terms)), engine);
+    }
+
     private KnowledgeSearchResult searchExact(SearchQuery query, KnowledgeSearchKind filter,
                                               String entryType, String tag, Boolean starred, int page, int size) {
         long questionId = query.exactQuestionId().orElseThrow();

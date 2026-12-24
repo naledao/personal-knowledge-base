@@ -5,6 +5,8 @@ import { useRouter, type LocationQueryRaw } from 'vue-router'
 import { useCachedRoute } from '../router/useCachedRoute'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from '../utils/searchModeMemory'
 import SearchModeSelect from '../components/SearchModeSelect.vue'
+import HelpButton from '../components/HelpButton.vue'
+import HelpModal from '../components/HelpModal.vue'
 import { formatPromptPreview } from '../utils/questionPrompt'
 import {
   ENTRY_TYPE_META,
@@ -31,7 +33,7 @@ import {
  */
 const PAGE_SIZE = 8
 const MAX_KEYWORD_LENGTH = 100
-const MODES: SearchMode[] = ['keyword', 'exact']
+const MODES: SearchMode[] = ['keyword', 'exact', 'smart']
 const TYPES: SearchType[] = ['all', 'category', 'topic', 'question']
 const ENTRY_TYPES: EntryType[] = ['note', 'qa', 'guide', 'cheatsheet']
 const typeLabels: Record<SearchType, string> = { all: '全部', category: '分类', topic: '专题', question: '条目' }
@@ -40,6 +42,13 @@ const kindPaths: Record<SearchKind, string> = { category: '/categories', topic: 
 const HOT_KEYWORD_LIMIT = 5
 
 const suggestions = ref<string[]>([])
+const showSmartHelp = ref(false)
+const engineLabels = {
+  hybrid: '语义 + 关键词',
+  keyword_only: '仅索引关键词',
+  mysql_fallback: '数据库降级',
+  disabled: '智能搜索未启用',
+}
 const allTags = ref<KnowledgeTag[]>([])
 
 const route = useCachedRoute()
@@ -176,7 +185,7 @@ function setMode(value: SearchMode) {
   if (value === activeMode.value) return
   rememberSearchMode(value)
   const trimmed = searchInput.value.trim().slice(0, MAX_KEYWORD_LENGTH)
-  const canCarryQuery = value === 'keyword' ? trimmed.length > 0 : /^[1-9]\d*$/.test(trimmed)
+  const canCarryQuery = value !== 'exact' ? trimmed.length > 0 : /^[1-9]\d*$/.test(trimmed)
   if (!canCarryQuery) searchInput.value = ''
   void updateQuery({ q: canCarryQuery ? trimmed : '', mode: value, type: 'all', page: 1 })
 }
@@ -286,8 +295,12 @@ watch(rememberedSearchMode, (value) => {
   if (value !== activeMode.value) setMode(value)
 })
 
+watch(activeMode, (mode) => {
+  if (mode === 'keyword') void fetchHotKeywords(HOT_KEYWORD_LIMIT).then((list) => { suggestions.value = list }).catch(() => {})
+}, { immediate: true })
+
 onMounted(() => {
-  void fetchHotKeywords(HOT_KEYWORD_LIMIT).then((list) => { suggestions.value = list }).catch(() => {})
+
   void getTags().then((list) => { allTags.value = list }).catch(() => {})
 })
 
@@ -300,13 +313,14 @@ onBeforeUnmount(() => controller?.abort())
       <div class="hero-head">
         <h1 id="search-title"><Search :size="29" aria-hidden="true" />搜索知识库</h1>
       </div>
-      <p class="hero-hint">
+      <p v-if="activeMode !== 'smart'" class="hero-hint">
         <template v-if="activeMode === 'exact'">精确搜索目前仅支持按条目 ID 查找，输入正整数编号直接定位对应知识条目。</template>
         <template v-else>支持空格分隔多个关键词（同时命中），也可结合条目类型、标签与星标组合筛选。</template>
       </p>
       <form class="search-form" role="search" @submit.prevent="submitSearch">
         <Search class="input-icon" :size="20" aria-hidden="true" />
         <SearchModeSelect v-model="modeModel" :options="SEARCH_MODE_OPTIONS" variant="form" />
+        <HelpButton v-if="activeMode === 'smart'" label="查看智能搜索说明" @click="showSmartHelp = true" />
         <input
           v-model="searchInput"
           type="search"
@@ -381,7 +395,9 @@ onBeforeUnmount(() => controller?.abort())
       <template v-else-if="keyword && result">
         <div class="results-toolbar">
           <p class="results-summary">
-            共找到 <strong>{{ result.total }}</strong> 条匹配结果
+            <template v-if="result.mode === 'smart'">按相关度返回 <strong>{{ result.total }}</strong> 条</template>
+            <template v-else>共找到 <strong>{{ result.total }}</strong> 条匹配结果</template>
+            <span v-if="result.engine" class="truncated-tip"> · {{ engineLabels[result.engine] }}</span>
             <span v-if="result.truncated" class="truncated-tip">（部分类型命中较多，已优先展示高相关条目）</span>
           </p>
           <div v-if="activeMode === 'keyword' && !hasFacetFilter" class="type-filters" role="tablist" aria-label="按范围筛选">
@@ -493,6 +509,11 @@ onBeforeUnmount(() => controller?.abort())
       </template>
     </section>
   </div>
+  <HelpModal v-model:open="showSmartHelp" title="智能搜索说明">
+    <p>智能搜索结合语义与关键词检索，仅返回题目，最多展示相关度最高的 30 条。</p>
+    <p>语义服务不可用时使用索引关键词；索引查询失败时使用数据库搜索。未启用智能搜索时使用普通关键词搜题。</p>
+    <p>尚未同步到索引的新题可能无法命中，可切换关键词搜索或在数据库备份页导入历史题目。</p>
+  </HelpModal>
 </template>
 
 <style scoped>

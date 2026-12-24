@@ -6,7 +6,7 @@ import type { SearchMode } from '../api/knowledge'
  * 响应式变量保证两处即时同步，sessionStorage 保证刷新后仍可恢复。
  */
 const STORAGE_KEY = 'search:mode'
-const MODES: SearchMode[] = ['keyword', 'exact']
+const MODES: SearchMode[] = ['keyword', 'exact', 'smart']
 
 function storage(): Storage | null {
   try {
@@ -42,5 +42,6 @@ export function rememberSearchMode(mode: SearchMode): void {
 /** 搜索模式下拉选项：label 用于弹层，short 用于收起时的触发按钮；三处搜索框共用。 */
 export const SEARCH_MODE_OPTIONS: { value: SearchMode; label: string; short: string }[] = [
   { value: 'keyword', label: '关键词搜索', short: '关键词' },
+  { value: 'smart', label: '智能搜索', short: '智能搜索' },
   { value: 'exact', label: '精确搜索（问题 ID）', short: '问题 ID' },
 ]

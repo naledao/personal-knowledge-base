@@ -17,6 +17,9 @@ public interface KnowledgeSearchRepository {
     /** 按当前页条目 ID 批量读取纯文本正文。 */
     Map<Long, String> findQuestionBodies(List<Long> ids);
 
+    /** 批量读取排名候选，按输入 ID 顺序返回。 */
+    List<KnowledgeSearchCandidate> findQuestionsByIds(List<Long> ids);
+
     default Optional<KnowledgeSearchCandidate> findQuestionById(long id) {
         return Optional.empty();
     }

@@ -105,6 +105,15 @@ public interface KnowledgeSearchMapper {
             + "WHERE q.id IN <foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach></script>")
     List<KnowledgeSearchRow> findQuestionBodies(@Param("ids") List<Long> ids);
 
+    /** 批量读取题目元数据，正文由当前页摘要逻辑另行加载。 */
+    @Select("<script>SELECT q.id AS id, COALESCE(q.question_plain_text, q.question_text) AS title, "
+            + "'' AS body, 1 AS bodyOffset, COALESCE(CHAR_LENGTH(q.answer_plain_text), 0) AS bodyLength, "
+            + "CONCAT_WS(' / ', c.name, t.title) AS breadcrumb" + QUESTION_META
+            + " FROM knowledge_question q JOIN knowledge_topic t ON t.id = q.topic_id "
+            + "JOIN knowledge_category c ON c.id = t.category_id "
+            + "WHERE q.id IN <foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach></script>")
+    List<KnowledgeSearchRow> findQuestionsByIds(@Param("ids") List<Long> ids);
+
     /** 按主键精确查询单条知识条目，返回纯文本题干、摘要与正文预览窗口。 */
     @Select("SELECT q.id AS id, COALESCE(q.question_plain_text, q.question_text) AS title, "
             + "SUBSTRING(q.answer_plain_text, 1, 600) AS body, "

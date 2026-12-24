@@ -121,7 +121,8 @@ export async function getTags(): Promise<KnowledgeTag[]> {
   return data
 }
 
-export type SearchMode = 'keyword' | 'exact'
+export type SearchMode = 'keyword' | 'exact' | 'smart'
+export type SearchEngine = 'hybrid' | 'keyword_only' | 'mysql_fallback' | 'disabled'
 export type SearchKind = 'category' | 'topic' | 'question'
 export type SearchType = SearchKind | 'all'
 
@@ -154,6 +155,7 @@ export interface SearchResponse {
   counts: Record<SearchType, number>
   truncated: boolean
   items: SearchHit[]
+  engine?: SearchEngine | null
 }
 
 export interface SearchParams {
@@ -169,7 +171,7 @@ export interface SearchParams {
 
 /** 服务端搜索：匹配、排序和分页均由后端完成；传入 signal 以便取消过期请求。 */
 export async function searchKnowledge(params: SearchParams, signal?: AbortSignal): Promise<SearchResponse> {
-  const { data } = await client.get<SearchResponse>('/search', { params, signal })
+  const { data } = await client.get<SearchResponse>('/search', { params, signal, ...(params.mode === 'smart' ? { timeout: 30000 } : {}) })
   return data
 }
 
