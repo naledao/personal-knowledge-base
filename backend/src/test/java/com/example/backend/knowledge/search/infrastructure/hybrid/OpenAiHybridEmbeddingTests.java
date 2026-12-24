@@ -116,6 +116,15 @@ class OpenAiHybridEmbeddingTests {
         }
     }
 
+    @Test void malformedResponseReportsExceptionTypeWithoutExposingSecret() {
+        replies.add(new Reply(200, "invalid JSON " + KEY));
+        var error = assertThrows(IllegalStateException.class, () -> client("", KEY, 900).query("query"));
+        assertEquals("OpenAI 向量请求或响应解析失败：RestClientException", error.getMessage());
+        assertFalse(error.toString().contains(KEY));
+        assertNull(error.getCause());
+        assertEquals(1, requests.size());
+    }
+
     @Test void selectsProviderAndRejectsInvalidConfiguration() {
         var runner = new ApplicationContextRunner().withUserConfiguration(HybridClientConfiguration.class)
                 .withPropertyValues("search.hybrid.enabled=true", "search.hybrid.ollama.base-url=" + baseUrl,

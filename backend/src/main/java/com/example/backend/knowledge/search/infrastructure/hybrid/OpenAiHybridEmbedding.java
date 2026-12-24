@@ -62,7 +62,7 @@ public class OpenAiHybridEmbedding implements HybridEmbedding {
                 // 不传播响应体、请求头或原始异常，防止服务端回显密钥。
                 throw new IllegalStateException("OpenAI 向量请求失败，HTTP " + status);
             } catch (RuntimeException e) {
-                throw new IllegalStateException("OpenAI 向量请求或响应解析失败");
+                throw new IllegalStateException("OpenAI 向量请求或响应解析失败：" + e.getClass().getSimpleName());
             }
             if (response == null || response.data() == null || response.data().size() != 1
                     || response.data().get(0) == null) {

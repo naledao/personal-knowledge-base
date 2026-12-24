@@ -214,7 +214,8 @@ Android/app/build/outputs/apk/debug/app-debug.apk
 | SEARCH_HYBRID_ES_URL | http://127.0.0.1:9200 |
 | SEARCH_HYBRID_ES_INDEX | knowledge-questions |
 | SEARCH_HYBRID_ES_USERNAME | 空 |
-| SEARCH_HYBRID_ES_PASSWORD | 空 || SEARCH_HYBRID_OLLAMA_BASE_URL | http://127.0.0.1:11434 |
+| SEARCH_HYBRID_ES_PASSWORD | 空 |
+| SEARCH_HYBRID_OLLAMA_BASE_URL | http://127.0.0.1:11434 |
 | SEARCH_HYBRID_OLLAMA_MODEL | embeddinggemma |
 | SEARCH_HYBRID_OLLAMA_DIMENSIONS | 768 |
 | SEARCH_HYBRID_OLLAMA_QUERY_PREFIX | task: search result \| query: |
