@@ -133,10 +133,12 @@ async function handleBackupDatabase() {
   }
 }
 
-onMounted(() => {
+function refreshStatus() {
   void loadStatus()
   void loadImportProgress()
-})
+}
+
+onMounted(refreshStatus)
 onUnmounted(() => {
   disposed = true
   clearTimeout(pollTimer)
@@ -160,7 +162,7 @@ onUnmounted(() => {
             <HelpButton label="查看数据库备份说明" @click="showHelpModal = true" />
           </div>
         </div>
-        <button type="button" class="ghost-btn" :disabled="loading || backingUp" @click="loadStatus">
+        <button type="button" class="ghost-btn" :disabled="loading || backingUp" @click="refreshStatus">
           <RefreshCw :size="15" :class="{ 'is-spin': loading }" />
           <span>刷新状态</span>
         </button>

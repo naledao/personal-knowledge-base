@@ -109,9 +109,12 @@ public class HybridIndexSyncService {
             return;
         }
         Map<Long, Long> succeeded = new LinkedHashMap<>();
-        pending.forEach((id, recordId) -> {
+        for (var entry : pending.entrySet()) {
+            // 停机中断时保留未处理记录，不将其计入失败。
+            if (Thread.currentThread().isInterrupted()) return;
+            long id = entry.getKey();
+            long recordId = entry.getValue();
             try {
-                if (Thread.currentThread().isInterrupted()) throw new IllegalStateException("同步线程已中断");
                 HybridQuestion raw = current.get(id);
                 if (raw == null) index.delete(id);
                 else {
@@ -125,7 +128,7 @@ public class HybridIndexSyncService {
                 observer.processed(id, false);
                 log.warn("ES 同步题目 {} 失败", id, ex);
             }
-        });
+        }
         if (succeeded.isEmpty()) return;
         try {
             index.refresh();

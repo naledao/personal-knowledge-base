@@ -88,6 +88,29 @@ class HybridIndexSyncServiceTests {
         verify(index).refresh();
     }
 
+    @Test void interruptedImportDoesNotFailUnprocessedQuestions() {
+        var observer = mock(HistoryImportProgressService.Observer.class);
+        when(repository.findAllContent()).thenReturn(List.of(question));
+        when(records.findPending()).thenReturn(List.of(new Pending(7, 1), new Pending(8, 2), new Pending(9, 3)));
+        doAnswer(invocation -> {
+            Thread.currentThread().interrupt();
+            return null;
+        }).when(observer).processed(1L, true);
+        try {
+            service.importHistory(observer);
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+        verify(observer).total(3);
+        verify(observer).processed(1L, true);
+        verifyNoMoreInteractions(observer);
+        verify(index, never()).delete(anyLong());
+        verify(index, never()).refresh();
+        verify(records, never()).fail(anyLong(), anyLong(), anyString());
+        verify(records, never()).complete(anyLong(), anyLong());
+    }
+
     @Test void manualImportReadsHistoricalQuestionsWithoutExtraQueryWhenNoMissingIds() {
         when(repository.findAllContent()).thenReturn(List.of(question));
         when(records.findPending()).thenReturn(List.of(new Pending(7, 1)));
