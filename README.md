@@ -201,13 +201,16 @@ Android/app/build/outputs/apk/debug/app-debug.apk
 
 项目同时提供 `Android/run-android.ps1`，用于 Windows 下的模拟器启动与应用运行，使用前需准备脚本要求的 Android SDK 和 AVD 环境。
 
-### 可选 Elasticsearch + Ollama 混合搜索
+### 可选 Elasticsearch + 向量模型混合搜索
 
 默认关闭，不影响原有 `search_knowledge` 工具。启用前准备 Elasticsearch 9.x（安装对应版本 IK 分词插件）及 Ollama，并执行 `ollama pull embeddinggemma`。
 
 | 环境变量 | 默认值 |
 | --- | --- |
 | SEARCH_HYBRID_ENABLED | false |
+| SEARCH_HYBRID_EMBEDDING_PROVIDER | ollama（可选 openai） |
+| SEARCH_HYBRID_EMBEDDING_API_KEY | 空（仅 OpenAI 模式使用） |
+| SEARCH_HYBRID_EMBEDDING_MAX_INPUT_CHARS | 900（仅 OpenAI 模式使用） |
 | SEARCH_HYBRID_ES_URL | http://127.0.0.1:9200 |
 | SEARCH_HYBRID_ES_INDEX | knowledge-questions |
 | SEARCH_HYBRID_OLLAMA_BASE_URL | http://127.0.0.1:11434 |
@@ -216,7 +219,9 @@ Android/app/build/outputs/apk/debug/app-debug.apk
 | SEARCH_HYBRID_OLLAMA_QUERY_PREFIX | task: search result \| query: |
 | SEARCH_HYBRID_OLLAMA_DOCUMENT_PREFIX | title: none \| text: |
 
-两个 Ollama 前缀的默认值末尾均包含一个空格，覆盖配置时请注意保留所需分隔符。检索客户端读取超时为 5 秒，同步客户端为 60 秒。启用后注册 `search_similar_questions`，通过 RRF 融合关键词与向量检索，最多返回六条知识条目。Ollama 异常时降级为 ES 关键词检索，ES 异常时降级为 MySQL 全文检索。
+默认使用 Ollama。OpenAI 兼容模式复用上述 SEARCH_HYBRID_OLLAMA_* 连接与模型配置：将 provider 设为 openai，base URL 设为 http://127.0.0.1:11435（也可包含 /v1），model 设为服务端实际模型名称（如 bge-m3），dimensions 设为 1024，两个 prefix 均设为空字符串。API Key 通过环境变量安全注入，留空时不发送 Authorization 请求头，禁止将真实密钥提交到仓库。OpenAI 模式按 Unicode 码点预截断输入，仅在 HTTP 400/500 明确返回 too large to process 时减半重试，最多两次。切换提供方或截断长度后需重新生成对应向量。
+
+两个 Ollama 前缀的默认值末尾均包含一个空格，覆盖配置时请注意保留所需分隔符。检索客户端读取超时为 5 秒，同步客户端为 60 秒。启用后注册 `search_similar_questions`，通过 RRF 融合关键词与向量检索，最多返回六条知识条目。向量模型异常时降级为 ES 关键词检索，ES 异常时降级为 MySQL 全文检索。
 
 调用 `backup_database(addedIds, updatedIds, deletedIds)` 提交坚果云串行备份。启用混合搜索时，先按题目记录 PENDING，备份成功后仅同步指定 ID 及历史 PENDING ID，单题成功标记 COMPLETED，失败保留 PENDING；空列表或关闭混合搜索时仅备份。网页端直接修改不会自动同步。历史题目可由用户明确授权后手动调用 MCP 工具 `import_es_history`（无参数），或在网页「数据库备份」页面点击「导入历史题目」（POST `/api/search/import-history`，Bearer API Key 鉴权），独立于备份后台串行导入；修改向量维度时使用新索引名称后手动导入。ES 与 Ollama 应部署在可信网络内，不直接暴露到公网。
 

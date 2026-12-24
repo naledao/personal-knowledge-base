@@ -4,12 +4,8 @@ import com.example.backend.knowledge.search.application.HybridEmbedding;
 import com.example.backend.knowledge.search.domain.model.HybridQuestion;
 import java.util.List;
 import java.util.Map;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
-@Component
-@ConditionalOnProperty(name="search.hybrid.enabled", havingValue="true")
 public class OllamaHybridEmbedding implements HybridEmbedding {
     private final RestClient searchClient;
     private final RestClient syncClient;

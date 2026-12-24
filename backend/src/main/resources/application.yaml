@@ -145,6 +145,9 @@ jianguoyun:
 search:
   hybrid:
     enabled: ${SEARCH_HYBRID_ENABLED:false}
+    embedding-provider: ${SEARCH_HYBRID_EMBEDDING_PROVIDER:ollama}
+    embedding-api-key: "${SEARCH_HYBRID_EMBEDDING_API_KEY:}"
+    embedding-max-input-chars: ${SEARCH_HYBRID_EMBEDDING_MAX_INPUT_CHARS:900}
     es:
       url: ${SEARCH_HYBRID_ES_URL:http://127.0.0.1:9200}
       index: ${SEARCH_HYBRID_ES_INDEX:knowledge-questions}
