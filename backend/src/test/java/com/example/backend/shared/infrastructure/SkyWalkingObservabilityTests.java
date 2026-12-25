@@ -30,6 +30,21 @@ class SkyWalkingObservabilityTests {
                 java.util.List.of("mcp_tool_duration_ms", "tool", "search_knowledge", "outcome", "success")),
                 ((java.util.Map<?, ?>) org.springframework.test.util.ReflectionTestUtils.getField(observations, "histograms")).keySet());
     }
+    @Test void countersUseRateModeForFirstAndSparseEvents() {
+        var observations = new SkyWalkingObservability();
+        try (var factory = org.mockito.Mockito.mockStatic(org.apache.skywalking.apm.toolkit.meter.MeterFactory.class)) {
+            var builder = org.mockito.Mockito.mock(org.apache.skywalking.apm.toolkit.meter.Counter.Builder.class, org.mockito.Mockito.RETURNS_SELF);
+            var counter = org.mockito.Mockito.mock(org.apache.skywalking.apm.toolkit.meter.Counter.class);
+            factory.when(() -> org.apache.skywalking.apm.toolkit.meter.MeterFactory.counter("pkb_auth_failure_total")).thenReturn(builder);
+            org.mockito.Mockito.when(builder.build()).thenReturn(counter);
+            observations.count("auth_failure_total", 1, "channel", "mcp");
+            observations.count("auth_failure_total", 1, "channel", "mcp");
+            org.mockito.Mockito.verify(builder).mode(org.apache.skywalking.apm.toolkit.meter.Counter.Mode.RATE);
+            org.mockito.Mockito.verify(builder).tag("channel", "mcp");
+            org.mockito.Mockito.verify(builder).build();
+            org.mockito.Mockito.verify(counter, org.mockito.Mockito.times(2)).increment(1d);
+        }
+    }
     @Test void noAgentPreservesBusinessResultAndException() {
         var observations = new SkyWalkingObservability();
         assertEquals("ok", observations.measure("pkb/es/count", "es", "op", "count", () -> "ok"));

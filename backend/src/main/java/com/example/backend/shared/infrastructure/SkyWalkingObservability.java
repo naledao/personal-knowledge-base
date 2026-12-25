@@ -70,7 +70,7 @@ public final class SkyWalkingObservability implements Observability {
     private void recordcount(String metric, double value, String... tags) {
         if (!valid(metric, tags)) return;
         counters.computeIfAbsent(key(metric, tags), k -> {
-            var builder = MeterFactory.counter("pkb_" + metric);
+            var builder = MeterFactory.counter("pkb_" + metric).mode(Counter.Mode.RATE);
             for (int i=0; i<tags.length; i+=2) builder.tag(tags[i], tags[i+1]);
             return builder.build();
         }).increment(value);

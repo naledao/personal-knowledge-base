@@ -3,35 +3,35 @@ expSuffix: instance(['service'], ['instance'], Layer.GENERAL)
 metricPrefix: meter_pkb
 metricsRules:
   - name: search_total
-    exp: pkb_search_total.sum(['service', 'instance', 'engine', 'page', 'result_range', 'outcome']).increase('PT1M')
+    exp: pkb_search_total.sum(['service', 'instance', 'engine', 'page', 'result_range', 'outcome']).downsampling(SUM)
   - name: search_duration_ms_percentile
     exp: pkb_search_duration_ms.sum(['service', 'instance', 'engine', 'cache', 'le']).histogram().histogram_percentile([50,90,95,99])
   - name: search_degrade_total
-    exp: pkb_search_degrade_total.sum(['service', 'instance', 'engine', 'reason']).increase('PT1M')
+    exp: pkb_search_degrade_total.sum(['service', 'instance', 'engine', 'reason']).downsampling(SUM)
   - name: cache_ops_total
-    exp: pkb_cache_ops_total.sum(['service', 'instance', 'op', 'result', 'error_type']).increase('PT1M')
+    exp: pkb_cache_ops_total.sum(['service', 'instance', 'op', 'result', 'error_type']).downsampling(SUM)
   - name: cache_duration_ms_percentile
     exp: pkb_cache_duration_ms.sum(['service', 'instance', 'op', 'le']).histogram().histogram_percentile([50,90,95,99])
   - name: cache_filtered_total
-    exp: pkb_cache_filtered_total.sum(['service', 'instance']).increase('PT1M')
+    exp: pkb_cache_filtered_total.sum(['service', 'instance']).downsampling(SUM)
   - name: embedding_total
-    exp: pkb_embedding_total.sum(['service', 'instance', 'kind', 'outcome']).increase('PT1M')
+    exp: pkb_embedding_total.sum(['service', 'instance', 'kind', 'outcome']).downsampling(SUM)
   - name: embedding_duration_ms_percentile
     exp: pkb_embedding_duration_ms.sum(['service', 'instance', 'kind', 'outcome', 'le']).histogram().histogram_percentile([50,90,95,99])
   - name: embedding_input_chars_percentile
     exp: pkb_embedding_input_chars.sum(['service', 'instance', 'kind', 'le']).histogram().histogram_percentile([50,90,95,99])
   - name: embedding_truncate_total
-    exp: pkb_embedding_truncate_total.sum(['service', 'instance', 'kind']).increase('PT1M')
+    exp: pkb_embedding_truncate_total.sum(['service', 'instance', 'kind']).downsampling(SUM)
   - name: embedding_retry_total
-    exp: pkb_embedding_retry_total.sum(['service', 'instance', 'kind']).increase('PT1M')
+    exp: pkb_embedding_retry_total.sum(['service', 'instance', 'kind']).downsampling(SUM)
   - name: es_ops_total
-    exp: pkb_es_ops_total.sum(['service', 'instance', 'op', 'outcome']).increase('PT1M')
+    exp: pkb_es_ops_total.sum(['service', 'instance', 'op', 'outcome']).downsampling(SUM)
   - name: es_duration_ms_percentile
     exp: pkb_es_duration_ms.sum(['service', 'instance', 'op', 'outcome', 'le']).histogram().histogram_percentile([50,90,95,99])
   - name: es_hits_percentile
     exp: pkb_es_hits.sum(['service', 'instance', 'op', 'le']).histogram().histogram_percentile([50,90,95,99])
   - name: sync_items_total
-    exp: pkb_sync_items_total.sum(['service', 'instance', 'trigger', 'op', 'outcome']).increase('PT1M')
+    exp: pkb_sync_items_total.sum(['service', 'instance', 'trigger', 'op', 'outcome']).downsampling(SUM)
   - name: task_duration_ms_percentile
     exp: pkb_task_duration_ms.sum(['service', 'instance', 'task', 'outcome', 'le']).histogram().histogram_percentile([50,90,95,99])
   - name: task_queue_wait_ms_percentile
@@ -39,8 +39,8 @@ metricsRules:
   - name: task_queue_size
     exp: pkb_task_queue_size.sum(['service', 'instance', 'task'])
   - name: mcp_tool_total
-    exp: pkb_mcp_tool_total.sum(['service', 'instance', 'tool', 'outcome']).increase('PT1M')
+    exp: pkb_mcp_tool_total.sum(['service', 'instance', 'tool', 'outcome']).downsampling(SUM)
   - name: mcp_tool_duration_ms_percentile
     exp: pkb_mcp_tool_duration_ms.sum(['service', 'instance', 'tool', 'outcome', 'le']).histogram().histogram_percentile([50,90,95,99])
   - name: auth_failure_total
-    exp: pkb_auth_failure_total.sum(['service', 'instance', 'channel']).increase('PT1M')
+    exp: pkb_auth_failure_total.sum(['service', 'instance', 'channel']).downsampling(SUM)
