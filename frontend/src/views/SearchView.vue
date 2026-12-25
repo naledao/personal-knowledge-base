@@ -320,7 +320,7 @@ onBeforeUnmount(() => controller?.abort())
       <form class="search-form" role="search" @submit.prevent="submitSearch">
         <Search class="input-icon" :size="20" aria-hidden="true" />
         <SearchModeSelect v-model="modeModel" :options="SEARCH_MODE_OPTIONS" variant="form" />
-        <HelpButton v-if="activeMode === 'smart'" label="查看智能搜索说明" @click="showSmartHelp = true" />
+        <HelpButton label="查看搜索说明" @click="showSmartHelp = true" />
         <input
           v-model="searchInput"
           type="search"
@@ -438,6 +438,7 @@ onBeforeUnmount(() => controller?.abort())
                 <span v-if="item.kind === 'question'" class="question-id-tag">#{{ item.id }}</span>
                 <span v-if="item.starred" class="hit-star-tag"><Star :size="11" fill="currentColor" aria-hidden="true" />星标</span>
                 <span class="result-breadcrumb">{{ item.breadcrumb }}</span>
+                <span class="result-score">{{ item.score }} 分</span>
                 <ArrowUpRight class="result-open-icon" :size="17" aria-hidden="true" />
               </div>
               <h3>
@@ -509,8 +510,9 @@ onBeforeUnmount(() => controller?.abort())
       </template>
     </section>
   </div>
-  <HelpModal v-model:open="showSmartHelp" title="智能搜索说明">
+  <HelpModal v-model:open="showSmartHelp" title="搜索说明">
     <p>智能搜索结合语义与关键词检索，仅返回题目，最多展示相关度最高的 30 条。</p>
+    <p>智能搜索分数为归一化 RRF 排名分（0–100），单榜降级按单榜满分归一化；关键词、精确搜索及智能搜索未启用时使用原有匹配分，不同口径的分数不可直接比较。</p>
     <p>语义服务不可用时使用索引关键词；索引查询失败时使用数据库搜索。未启用智能搜索时使用普通关键词搜题。</p>
     <p>尚未同步到索引的新题可能无法命中，可切换关键词搜索或在数据库备份页导入历史题目。</p>
   </HelpModal>
@@ -549,7 +551,8 @@ onBeforeUnmount(() => controller?.abort())
 .kind-topic { color: #6d28d9; background: #ede9fe; }
 .kind-question { color: #047857; background: #d1fae5; }
 .question-id-tag { padding: 2px 7px; border-radius: 6px; background: #f1f5f9; color: #475569; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.result-breadcrumb { overflow: hidden; color: #94a3b8; font-size: 12px; text-overflow: ellipsis; }
+.result-breadcrumb { flex: 1 1 0; min-width: 0; overflow: hidden; color: #94a3b8; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.result-score { flex-shrink: 0; padding: 2px 7px; border-radius: 6px; background: #eef2ff; color: #4338ca; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .result-open-icon { margin-left: auto; flex-shrink: 0; color: #91a5c0; transition: transform .2s, color .2s; }
 .result-card:hover .result-open-icon { transform: translate(2px, -2px); color: #315ed2; }
 .result-card h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0 0 4px; font-size: 15px; line-height: 1.45; font-weight: 750; overflow-wrap: anywhere; }

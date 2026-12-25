@@ -40,9 +40,20 @@ class HybridSearchServiceTests {
         when(index.keyword("query", ids)).thenReturn(ids);
         when(embedding.query("query")).thenReturn(vector);
         when(index.semantic(vector, ids)).thenReturn(List.of(2L, 1L));
-        assertEquals(new HybridSearchService.Result("hybrid", List.of(1L, 2L)), service.search("query", filter, 2));
+        assertEquals(new HybridSearchService.Result("hybrid", List.of(1L, 2L), "disabled", Map.of(1L, 99, 2L, 99)), service.search("query", filter, 2));
         assertEquals(6, service.search("query", filter, null).questionIds().size());
         assertEquals(6, service.search("query", filter, 100).questionIds().size());
+    }
+
+    @Test void sharedFirstRankHasFullScoreAndScoresFollowRanking() {
+        var ids = List.of(1L, 2L, 3L);
+        when(repository.findEligibleIds(filter)).thenReturn(ids);
+        when(index.keyword("query", ids)).thenReturn(ids);
+        when(embedding.query("query")).thenReturn(List.of(1.0));
+        when(index.semantic(List.of(1.0), ids)).thenReturn(ids);
+        var result = service.search("query", filter, 2);
+        assertEquals(ids.subList(0, 2), result.questionIds());
+        assertEquals(Map.of(1L, 100, 2L, 98), result.scores());
     }
 
     @Test void semanticFailureRetainsKeywordResults() {
@@ -52,7 +63,7 @@ class HybridSearchServiceTests {
         when(index.keyword("query", ids)).thenReturn(ids);
         when(embedding.query("query")).thenReturn(vector);
         when(index.semantic(vector, ids)).thenThrow(new IllegalStateException());
-        assertEquals(new HybridSearchService.Result("keyword_only", ids), service.search("query", filter, null));
+        assertEquals(new HybridSearchService.Result("keyword_only", ids, "disabled", Map.of(1L, 100, 2L, 98)), service.search("query", filter, null));
         verify(repository, never()).searchNaturalLanguage(anyString(), any(), anyInt());
     }
 
@@ -76,7 +87,7 @@ class HybridSearchServiceTests {
         when(repository.findEligibleIds(filter)).thenReturn(ids);
         when(index.keyword("query", ids)).thenReturn(ids);
         when(embedding.query("query")).thenThrow(new IllegalStateException());
-        assertEquals(new HybridSearchService.Result("keyword_only", List.of(1L)), service.search("query", filter, 1));
+        assertEquals(new HybridSearchService.Result("keyword_only", List.of(1L), "disabled", Map.of(1L, 100)), service.search("query", filter, 1));
         verify(embedding).query("query");
         verifyNoMoreInteractions(embedding);
         verify(index, never()).semantic(anyList(), anyList());
@@ -86,7 +97,7 @@ class HybridSearchServiceTests {
         when(repository.findEligibleIds(filter)).thenReturn(ids, List.of(2L));
         when(index.keyword("query", ids)).thenThrow(new IllegalStateException());
         when(repository.searchNaturalLanguage("query", filter, 30)).thenReturn(ids);
-        assertEquals(new HybridSearchService.Result("mysql_fallback", List.of(2L)), service.search("query", filter, null));
+        assertEquals(new HybridSearchService.Result("mysql_fallback", List.of(2L), "disabled", Map.of(2L, 98)), service.search("query", filter, null));
     }
     @Test void hashIncludesAnswerAndEmbeddingConfiguration() {
         var q = new HybridQuestion(1, "title", "summary", "answer");

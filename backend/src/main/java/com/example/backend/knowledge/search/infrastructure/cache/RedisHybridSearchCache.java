@@ -31,7 +31,7 @@ public final class RedisHybridSearchCache implements HybridSearchCache {
         this.hybrid = hybrid;
     }
 
-    public record Payload(String mode, List<Long> ids) {}
+    public record Payload(String mode, List<Long> ids, List<Integer> scores) {}
 
     // 使用结构化序列化避免字段拼接歧义；不把凭据或查询词明文放入 Redis Key。
     String key(String query, HybridSearchFilter filter) {
@@ -40,7 +40,7 @@ public final class RedisHybridSearchCache implements HybridSearchCache {
                     hybrid.es().url(), hybrid.es().index(), hybrid.embeddingProvider(), hybrid.ollama(),
                     hybrid.embeddingMaxInputChars());
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(json.writeValueAsString(input).getBytes(StandardCharsets.UTF_8));
-            return properties.keyPrefix() + "smart:v1:" + HexFormat.of().formatHex(hash);
+            return properties.keyPrefix() + "smart:v2:" + HexFormat.of().formatHex(hash);
         } catch (Exception ex) {
             throw new IllegalStateException("搜索缓存 Key 生成失败");
         }
@@ -59,10 +59,14 @@ public final class RedisHybridSearchCache implements HybridSearchCache {
             Payload payload = json.readValue(value, Payload.class);
             if (payload == null || !"hybrid".equals(payload.mode()) || payload.ids() == null
                     || payload.ids().size() > 30 || payload.ids().stream().anyMatch(id -> id == null || id <= 0)
-                    || new HashSet<>(payload.ids()).size() != payload.ids().size()) {
+                    || new HashSet<>(payload.ids()).size() != payload.ids().size()
+                    || payload.scores() == null || payload.scores().size() != payload.ids().size()
+                    || payload.scores().stream().anyMatch(score -> score == null || score < 0 || score > 100)) {
                 throw new IllegalStateException("缓存内容无效");
             }
-            observations.count("cache_ops_total", 1, "op", "read", "result", "hit", "error_type", "none"); return Optional.of(new Result(payload.mode(), List.copyOf(payload.ids())));
+            observations.count("cache_ops_total", 1, "op", "read", "result", "hit", "error_type", "none"); Map<Long, Integer> scores = new HashMap<>();
+            for (int i = 0; i < payload.ids().size(); i++) scores.put(payload.ids().get(i), payload.scores().get(i));
+            return Optional.of(new Result(payload.mode(), List.copyOf(payload.ids()), "disabled", scores));
         } catch (Exception ex) {
             // 不传播 Redis 原始异常、响应正文或连接凭据。
             observations.count("cache_ops_total", 1, "op", "read", "result", "failure", "error_type", errorType(ex)); log.warn("Redis 搜索缓存读取失败：{}", ex.getClass().getSimpleName());
@@ -79,7 +83,12 @@ public final class RedisHybridSearchCache implements HybridSearchCache {
 
     private void write(String query, HybridSearchFilter filter, Result result) {
         try (var jedis = pool.getResource()) {
-            String value = json.writeValueAsString(new Payload(result.mode(), result.questionIds().stream().limit(30).toList()));
+            List<Long> ids = result.questionIds().stream().limit(30).toList();
+            List<Integer> scores = ids.stream().map(result.scores()::get).toList();
+            if (scores.stream().anyMatch(score -> score == null || score < 0 || score > 100)) {
+                throw new IllegalStateException("缓存分数无效");
+            }
+            String value = json.writeValueAsString(new Payload(result.mode(), ids, scores));
             jedis.setex(key(query, filter), properties.ttlSeconds(), value); observations.count("cache_ops_total", 1, "op", "write", "result", "success", "error_type", "none");
         } catch (Exception ex) {
             observations.count("cache_ops_total", 1, "op", "write", "result", "failure", "error_type", errorType(ex)); log.warn("Redis 搜索缓存写入失败：{}", ex.getClass().getSimpleName());

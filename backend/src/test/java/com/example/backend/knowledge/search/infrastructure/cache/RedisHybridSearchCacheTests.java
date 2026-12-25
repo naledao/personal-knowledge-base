@@ -50,7 +50,7 @@ class RedisHybridSearchCacheTests {
             String key = cache.key("query", filter);
             try {
                 assertTrue(cache.get("query", filter).isEmpty());
-                var result = new Result("hybrid", List.of(1L, 2L));
+                var result = new Result("hybrid", List.of(1L, 2L), "disabled", Map.of(1L, 100, 2L, 98));
                 cache.put("query", filter, result);
                 assertEquals(Optional.of(result), cache.get("query", filter));
                 try (var connection = realPool.getResource()) {
@@ -68,7 +68,7 @@ class RedisHybridSearchCacheTests {
     @Test void keysSeparateFiltersAndModelConfiguration() {
         var cache = new RedisHybridSearchCache(pool, properties, hybrid("questions", "model"));
         String key = cache.key("hello world", filter);
-        assertTrue(key.matches("pkb:smart:v1:[0-9a-f]{64}"));
+        assertTrue(key.matches("pkb:smart:v2:[0-9a-f]{64}"));
         assertEquals(key, cache.key(" hello  world ", filter));
         for (var changed : List.of(new HybridSearchFilter(1L, null, null, null), new HybridSearchFilter(null, "qa", null, null), new HybridSearchFilter(null, null, "tag", null), new HybridSearchFilter(null, null, null, true))) {
             assertNotEquals(key, cache.key("hello world", changed));
@@ -81,9 +81,9 @@ class RedisHybridSearchCacheTests {
     @Test void payloadUsesExplicitTtlAndReadDoesNotRenew() {
         when(pool.getResource()).thenReturn(jedis);
         var cache = new RedisHybridSearchCache(pool, properties, hybrid("questions", "model"));
-        var result = new Result("hybrid", List.of(1L, 2L));
+        var result = new Result("hybrid", List.of(1L, 2L), "disabled", Map.of(1L, 100, 2L, 98));
         String key = cache.key("query", filter);
-        String value = "{\"mode\":\"hybrid\",\"ids\":[1,2]}";
+        String value = "{\"mode\":\"hybrid\",\"ids\":[1,2],\"scores\":[100,98]}";
         cache.put("query", filter, result);
         verify(jedis).setex(key, 120L, value);
         when(jedis.get(key)).thenReturn(value);
@@ -91,6 +91,16 @@ class RedisHybridSearchCacheTests {
         verify(jedis).setex(anyString(), anyLong(), anyString());
         when(jedis.get(key)).thenReturn("invalid");
         assertThrows(IllegalStateException.class, () -> cache.get("query", filter));
+    }
+
+    @Test void rejectsInvalidScorePayloads() {
+        when(pool.getResource()).thenReturn(jedis);
+        var cache = new RedisHybridSearchCache(pool, properties, hybrid("questions", "model"));
+        String key = cache.key("query", filter);
+        for (String suffix : List.of("", ",\"scores\":null", ",\"scores\":[100]", ",\"scores\":[100,101]", ",\"scores\":[100,-1]", ",\"scores\":[100,null]")) {
+            when(jedis.get(key)).thenReturn("{\"mode\":\"hybrid\",\"ids\":[1,2]" + suffix + "}");
+            assertThrows(IllegalStateException.class, () -> cache.get("query", filter));
+        }
     }
 
     @Test void redisErrorsAreSanitized() {

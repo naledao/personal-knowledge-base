@@ -41,13 +41,13 @@ public class SmartSearchService {
             engine = "disabled";
             observations.count("search_degrade_total", 1, "engine", engine, "reason", "disabled");
             var result = knowledge.assembleSmart(query, fallback.items().stream().map(KnowledgeSearchResult.Hit::id).toList(),
-                    "disabled", page, size);
+                    "disabled", page, size, fallback.items().stream().collect(java.util.stream.Collectors.toMap(KnowledgeSearchResult.Hit::id, KnowledgeSearchResult.Hit::score)));
             range = range(result.total()); outcome = "degraded";
             return result;
         }
         HybridSearchService.Result ranked = hybrid.searchForWeb(query, filter);
         engine = ranked.mode(); cache = ranked.cacheState();
-        var result = knowledge.assembleSmart(query, ranked.questionIds(), ranked.mode(), page, size);
+        var result = knowledge.assembleSmart(query, ranked.questionIds(), ranked.mode(), page, size, ranked.scores());
         range = range(result.total()); outcome = "hybrid".equals(engine) ? "success" : "degraded";
         return result;
         } finally {

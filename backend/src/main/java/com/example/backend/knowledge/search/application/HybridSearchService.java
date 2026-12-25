@@ -28,8 +28,10 @@ public class HybridSearchService {
         this.cache = cache;
     }
 
-    public record Result(String mode, List<Long> questionIds, String cacheState) {
+    public record Result(String mode, List<Long> questionIds, String cacheState, Map<Long, Integer> scores) {
         public Result(String mode, List<Long> questionIds) { this(mode, questionIds, "disabled"); }
+        public Result(String mode, List<Long> questionIds, String cacheState) { this(mode, questionIds, cacheState, Map.of()); }
+        public Result { scores = Map.copyOf(scores); }
     }
 
     public Result search(String query, HybridSearchFilter filter, Integer requestedLimit) {
@@ -65,7 +67,7 @@ public class HybridSearchService {
             Set<Long> eligible = new HashSet<>(repository.findEligibleIds(filter));
             var filtered = cached.get().questionIds().stream().filter(eligible::contains).toList();
             observations.count("cache_filtered_total", cached.get().questionIds().size() - filtered.size());
-            return new Result("hybrid", filtered, "hit");
+            return new Result("hybrid", filtered, "hit", retainScores(filtered, cached.get().scores()));
         }
         Result result = rank(query, filter, 30);
         if (writable && "hybrid".equals(result.mode())) {
@@ -75,7 +77,7 @@ public class HybridSearchService {
                 writable = false; log.warn("智能搜索缓存写入失败，保留实时检索结果");
             }
         }
-        return new Result(result.mode(), result.questionIds(), writable ? "miss" : "error");
+        return new Result(result.mode(), result.questionIds(), writable ? "miss" : "error", result.scores());
     }
 
     private static void validateQuery(String query) {
@@ -88,6 +90,7 @@ public class HybridSearchService {
         List<Long> ids = repository.findEligibleIds(filter);
         if (ids.isEmpty()) return new Result("hybrid", List.of());
         List<Long> ranked;
+        Map<Long, Double> raw = Map.of();
         String mode;
         try {
             List<Long> keyword = index.keyword(query, ids);
@@ -102,7 +105,8 @@ public class HybridSearchService {
                 mode = "keyword_only";
             } else {
                 try {
-                    ranked = fuse(keyword, index.semantic(vector, ids));
+                    raw = fusionScores(keyword, index.semantic(vector, ids));
+                    ranked = sortScores(raw);
                     mode = "hybrid";
                 } catch (RuntimeException ex) {
                     observations.count("search_degrade_total", 1, "engine", "keyword_only", "reason", "semantic"); log.warn("ES 语义搜索失败，保留关键词结果");
@@ -117,11 +121,27 @@ public class HybridSearchService {
         }
         // 再次确认当前过滤条件，避免返回检索期间已删除或变更归属的条目。
         Set<Long> currentIds = new HashSet<>(repository.findEligibleIds(filter));
-        return new Result(mode, ranked.stream().filter(currentIds::contains).distinct().limit(limit).toList());
+        if (!"hybrid".equals(mode)) raw = fusionScores(ranked, List.of());
+        double max = ("hybrid".equals(mode) ? 2.0 : 1.0) / 61;
+        List<Long> selected = ranked.stream().filter(currentIds::contains).distinct().limit(limit).toList();
+        Map<Long, Integer> scores = new HashMap<>();
+        // 使用理论满分归一化，不因过滤、截断或分页改变原始排名分数。
+        for (Long id : selected) scores.put(id, (int) Math.max(0, Math.min(100, Math.round(raw.get(id) / max * 100))));
+        return new Result(mode, selected, "disabled", scores);
+    }
+
+    private static Map<Long, Integer> retainScores(List<Long> ids, Map<Long, Integer> scores) {
+        Map<Long, Integer> retained = new HashMap<>();
+        for (Long id : ids) if (scores.containsKey(id)) retained.put(id, scores.get(id));
+        return retained;
     }
 
     /** 使用名次而非异构原始分数进行 RRF 融合。 */
     static List<Long> fuse(List<Long> keyword, List<Long> semantic) {
+        return sortScores(fusionScores(keyword, semantic));
+    }
+
+    private static Map<Long, Double> fusionScores(List<Long> keyword, List<Long> semantic) {
         Map<Long,Double> scores = new HashMap<>();
         for (List<Long> ranking : List.of(keyword, semantic)) {
             Set<Long> seen = new HashSet<>();
@@ -129,6 +149,10 @@ public class HybridSearchService {
                 if (seen.add(ranking.get(i))) scores.merge(ranking.get(i), 1.0/(61+i), Double::sum);
             }
         }
+        return scores;
+    }
+
+    private static List<Long> sortScores(Map<Long, Double> scores) {
         return scores.keySet().stream().sorted(Comparator.<Long>comparingDouble(scores::get).reversed().thenComparingLong(Long::longValue)).toList();
     }
 }

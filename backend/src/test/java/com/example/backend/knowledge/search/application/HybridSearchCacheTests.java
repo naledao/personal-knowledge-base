@@ -27,11 +27,11 @@ class HybridSearchCacheTests {
     }
 
     @Test void subsequentWebPageUsesCachedRankingAndCurrentEligibility() {
-        var result = new HybridSearchService.Result("hybrid", ids);
+        var result = new HybridSearchService.Result("hybrid", ids, "disabled", Map.of(1L, 100, 2L, 98));
         when(cache.get("query", filter)).thenReturn(Optional.empty(), Optional.of(result));
         assertEquals(result.questionIds(), service.searchForWeb("query", filter).questionIds());
         when(repository.findEligibleIds(filter)).thenReturn(List.of(2L));
-        assertEquals(List.of(2L), service.searchForWeb("query", filter).questionIds());
+        var filtered = service.searchForWeb("query", filter); assertEquals(List.of(2L), filtered.questionIds()); assertEquals(Map.of(2L, 98), filtered.scores());
         verify(cache).put("query", filter, result); verify(observations).count("cache_filtered_total", 1, new String[0]);
         verify(embedding).query("query");
         verify(index).keyword("query", ids);

@@ -77,6 +77,11 @@ public class KnowledgeSearchService {
     /** 按融合排名分页，仅为当前页加载正文与标签，跳过已不存在的题目。 */
     @Transactional(readOnly = true)
     public KnowledgeSearchResult assembleSmart(String keyword, List<Long> ids, String engine, int page, int size) {
+        return assembleSmart(keyword, ids, engine, page, size, Map.of());
+    }
+
+    @Transactional(readOnly = true)
+    public KnowledgeSearchResult assembleSmart(String keyword, List<Long> ids, String engine, int page, int size, Map<Long, Integer> scores) {
         List<KnowledgeSearchCandidate> candidates = repository.findQuestionsByIds(ids);
         int total = candidates.size();
         int totalPages = Math.max(1, (total + size - 1) / size);
@@ -84,7 +89,10 @@ public class KnowledgeSearchService {
         int from = (currentPage - 1) * size;
         List<String> terms = SearchQuery.parseTerms(keyword);
         List<KnowledgeSearchResult.Hit> hits = candidates.subList(from, Math.min(total, from + size))
-                .stream().map(candidate -> toRankedHit(candidate, terms)).toList();
+                .stream().map(candidate -> {
+                    var hit = toRankedHit(candidate, terms);
+                    return scores.containsKey(hit.id()) ? hit.withScore(scores.get(hit.id())) : hit;
+                }).toList();
         return new KnowledgeSearchResult(keyword, "smart", terms, "question", currentPage, size, total,
                 totalPages, new KnowledgeSearchResult.Counts(total, 0, 0, total), false,
                 attachTags(attachQuestionBodies(hits, terms)), engine);

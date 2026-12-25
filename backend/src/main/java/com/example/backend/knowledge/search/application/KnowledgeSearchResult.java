@@ -31,6 +31,11 @@ public record KnowledgeSearchResult(String keyword, String mode, List<String> te
             this(kind, id, title, excerpt, breadcrumb, answerMatch, score, null, null, false, false, List.of());
         }
 
+        public Hit withScore(int newScore) {
+            return new Hit(kind, id, title, excerpt, breadcrumb, answerMatch, newScore,
+                    entryType, summary, starred, pinned, tags);
+        }
+
         public Hit withTags(List<String> newTags) {
             return new Hit(kind, id, title, excerpt, breadcrumb, answerMatch, score,
                     entryType, summary, starred, pinned, newTags == null ? List.of() : List.copyOf(newTags));

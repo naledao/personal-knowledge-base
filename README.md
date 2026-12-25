@@ -240,9 +240,9 @@ ES 用户名与密码必须同时配置或同时留空；配置后所有 ES 请�
 
 历史导入进度通过 V21 迁移持久化，仅保留最近一次任务。GET `/api/search/import-history/status` 使用 Bearer API Key 鉴权，返回任务状态、处理总数、成功失败计数及最多 10 个失败题目 ID。状态接口同时返回 ES 当前可搜索题数 esDocumentCount（索引不存在为 0，未启用或查询失败为 null）。网页每 2 秒查询进行中的任务，重复提交不会重复入队。单实例部署下，服务重启后遗留的排队或运行任务标记为 INTERRUPTED，需手动重新导入，不支持断点续传。
 
-网页顶部、首页和搜索页默认使用关键词搜索，可手动切换智能搜索（GET `/api/search?mode=smart`）。智能模式仅返回题目，支持条目类型、标签和星标过滤，融合排名最多 30 条并分页；响应 engine 区分 hybrid、keyword_only、mysql_fallback 和 disabled。未启用混合搜索时回退关键词搜题，未同步的题目可通过关键词搜索或历史题目导入补齐。MCP 混合搜索仍最多返回 6 条。
+网页顶部、首页和搜索页默认使用关键词搜索，可手动切换智能搜索（GET `/api/search?mode=smart`）。智能模式仅返回题目，支持条目类型、标签和星标过滤，融合排名最多 30 条并分页；响应 engine 区分 hybrid、keyword_only、mysql_fallback 和 disabled。未启用混合搜索时回退关键词搜题，未同步的题目可通过关键词搜索或历史题目导入补齐。MCP 混合搜索仍最多返回 6 条。搜索结果卡片统一显示分数：智能融合使用双榜理论满分归一化 RRF（0–100），单榜降级使用单榜理论满分；关键词、精确及未启用智能搜索时保留原匹配分。
 
-可选 Redis 排名缓存：同时开启 `SEARCH_HYBRID_ENABLED` 和 `SEARCH_CACHE_ENABLED` 后生效，仅缓存网页智能搜索正常融合排名的前 30 个题目 ID。同一查询及筛选条件的不同分页共享缓存，命中后仍实时检查 MySQL 筛选条件并加载正文。缓存默认 120 秒过期，读取不续期；新增题目或排名变化可能在 TTL 内暂未体现。降级结果不缓存，Redis 不可用时自动实时检索。连接池最多 4 个连接，连接、读取和池等待超时默认各 500 毫秒。支持 Redis ACL 用户名和密码，也支持无密码连接。生产环境建议使用独立逻辑库（如 DB 1），凭据通过环境变量注入。默认关闭时不创建 Redis 连接池，不影响 MCP 或关键词搜索。
+可选 Redis 排名缓存：同时开启 `SEARCH_HYBRID_ENABLED` 和 `SEARCH_CACHE_ENABLED` 后生效，仅缓存网页智能搜索正常融合排名的前 30 个题目 ID 及对应归一化分数。缓存 Key 使用 `smart:v2:` 版本，旧版缓存自然过期。同一查询及筛选条件的不同分页共享缓存，命中后仍实时检查 MySQL 筛选条件并加载正文。缓存默认 120 秒过期，读取不续期；新增题目或排名变化可能在 TTL 内暂未体现。降级结果不缓存，Redis 不可用时自动实时检索。连接池最多 4 个连接，连接、读取和池等待超时默认各 500 毫秒。支持 Redis ACL 用户名和密码，也支持无密码连接。生产环境建议使用独立逻辑库（如 DB 1），凭据通过环境变量注入。默认关闭时不创建 Redis 连接池，不影响 MCP 或关键词搜索。
 
 本地 Redis 集成测试（需在 127.0.0.1:16379 启动无密码 Redis）：在 backend 目录执行 `mvnw.cmd -Dexec.skip=true -Dsearch.cache.integration=true -Dtest=RedisHybridSearchCacheTests test`。普通测试无需 Redis。
 

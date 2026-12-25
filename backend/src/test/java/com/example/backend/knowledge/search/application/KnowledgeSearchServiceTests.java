@@ -33,10 +33,12 @@ class KnowledgeSearchServiceTests {
                 candidate(KnowledgeSearchKind.QUESTION, 9, "语义匹配", null),
                 candidate(KnowledgeSearchKind.QUESTION, 7, "Redis", null),
                 candidate(KnowledgeSearchKind.QUESTION, 6, "Redis 事务", null)));
-        var first = service.assembleSmart("Redis", ids, "hybrid", 1, 2);
-        var second = service.assembleSmart("Redis", ids, "hybrid", 99, 2);
+        var first = service.assembleSmart("Redis", ids, "hybrid", 1, 2, Map.of(9L, 100, 8L, 98, 7L, 96, 6L, 95));
+        var second = service.assembleSmart("Redis", ids, "hybrid", 99, 2, Map.of(9L, 100, 8L, 98, 7L, 96, 6L, 95));
         assertThat(first.items()).extracting(KnowledgeSearchResult.Hit::id).containsExactly(9L, 7L);
         assertThat(second.items()).extracting(KnowledgeSearchResult.Hit::id).containsExactly(6L);
+        assertThat(first.items()).extracting(KnowledgeSearchResult.Hit::score).containsExactly(100, 96);
+        assertThat(second.items()).extracting(KnowledgeSearchResult.Hit::score).containsExactly(95);
         assertThat(second.page()).isEqualTo(2);
         assertThat(second.total()).isEqualTo(3);
         assertThat(second.counts()).isEqualTo(new KnowledgeSearchResult.Counts(3, 0, 0, 3));

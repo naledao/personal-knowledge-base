@@ -36,11 +36,13 @@ class SmartSearchServiceTests {
             when(eligible.searchNaturalLanguage("Redis", filter, 30)).thenReturn(ids);
         }
         var expected = ids.subList(0, 30);
+        var scores = new java.util.HashMap<Long, Integer>();
+        for (int i = 0; i < expected.size(); i++) scores.put(expected.get(i), (int) Math.round(6100.0 / (61 + i)));
         var result = new KnowledgeSearchResult("Redis", "smart", List.of("redis"), "question", 2, 8, 30, 4,
                 new KnowledgeSearchResult.Counts(30, 0, 0, 30), false, List.of(), engine);
-        when(knowledge.assembleSmart("Redis", expected, engine, 2, 8)).thenReturn(result);
+        when(knowledge.assembleSmart("Redis", expected, engine, 2, 8, scores)).thenReturn(result);
         assertEquals(engine, service.search("Redis", "qa", " Redis ", true, 2, 8).engine());
-        verify(knowledge).assembleSmart("Redis", expected, engine, 2, 8);
+        verify(knowledge).assembleSmart("Redis", expected, engine, 2, 8, scores);
     }
 
     @Test void disabledFallsBackToQuestionsOnly() {
@@ -49,7 +51,7 @@ class SmartSearchServiceTests {
         when(knowledge.search("Redis", "keyword", "question", null, null, null, 1, 30))
                 .thenReturn(new KnowledgeSearchResult("Redis", "keyword", List.of("redis"), "question", 1, 30, 1, 1, counts, false, List.of(hit)));
         var result = new KnowledgeSearchResult("Redis", "smart", List.of("redis"), "question", 1, 8, 1, 1, counts, false, List.of(hit), "disabled");
-        when(knowledge.assembleSmart("Redis", List.of(42L), "disabled", 1, 8)).thenReturn(result);
+        when(knowledge.assembleSmart("Redis", List.of(42L), "disabled", 1, 8, java.util.Map.of(42L, 1))).thenReturn(result);
         assertEquals(result, service.search("Redis", null, null, null, 1, 8));
     }
 }
