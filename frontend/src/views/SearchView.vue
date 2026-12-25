@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, FolderOpen, Layers3, BookOpenText, SearchX, AlertCircle, ArrowUpRight, Star, Tag, X } from '@lucide/vue'
+import { Search, FolderOpen, Layers3, BookOpenText, SearchX, AlertCircle, ArrowUpRight, Star, Tag, X, LoaderCircle } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter, type LocationQueryRaw } from 'vue-router'
 import { useCachedRoute } from '../router/useCachedRoute'
@@ -89,17 +89,25 @@ const loading = ref(false)
 const errorMessage = ref('')
 const result = ref<SearchResponse | null>(null)
 const browseResult = ref<PageResult<KnowledgeQuestion> | null>(null)
+// 仅记录成功展示的查询条件，页码不参与比较。
+const queryContext = computed(() => JSON.stringify([
+  keyword.value, activeMode.value, activeType.value, activeEntryType.value, activeTag.value, activeStarred.value,
+]))
+const loadedContext = ref<string | null>(null)
 let controller: AbortController | null = null
 
 async function runSearch() {
   controller?.abort()
   if (!keyword.value && !hasFacetFilter.value) {
+    controller = null
+    loadedContext.value = null
     result.value = null
     browseResult.value = null
     errorMessage.value = ''
     loading.value = false
     return
   }
+  const context = queryContext.value
   const current = new AbortController()
   controller = current
   loading.value = true
@@ -122,6 +130,7 @@ async function runSearch() {
       )
       if (current.signal.aborted) return
       result.value = data
+      loadedContext.value = context
       if (data.page !== page.value) void updateQuery({ page: data.page }, true)
     } else {
       result.value = null
@@ -137,11 +146,13 @@ async function runSearch() {
       )
       if (current.signal.aborted) return
       browseResult.value = data
+      loadedContext.value = context
     }
   } catch (error) {
     if (current.signal.aborted) return
     result.value = null
     browseResult.value = null
+    loadedContext.value = null
     errorMessage.value = errorDetail(error) ?? '搜索服务暂时不可用，请检查网络连接后重试。'
     console.error('搜索失败', error)
   } finally {
@@ -218,6 +229,7 @@ function clearFacetFilters() {
 }
 
 function goToPage(value: number) {
+  if (loading.value) return
   if (keyword.value) {
     if (!result.value || value < 1 || value > result.value.totalPages || value === result.value.page) return
   } else if (browseResult.value) {
@@ -243,7 +255,7 @@ const visibleTags = computed(() => {
   return top
 })
 
-const showSkeleton = computed(() => loading.value && !result.value && !browseResult.value)
+const showSkeleton = computed(() => loading.value && (loadedContext.value !== queryContext.value || (!result.value && !browseResult.value)))
 const terms = computed(() => result.value?.terms ?? [])
 
 function hitPath(item: SearchHit) {
@@ -330,7 +342,9 @@ onBeforeUnmount(() => controller?.abort())
           :placeholder="activeMode === 'exact' ? '输入条目 ID（如 42）' : '输入知识库关键词'"
           autocomplete="off"
         />
-        <button type="submit">搜索</button>
+        <button type="submit" :aria-busy="loading">
+          <LoaderCircle :size="14" class="search-spinner" :class="{ 'is-hidden': !loading }" aria-hidden="true" />搜索
+        </button>
       </form>
 
       <div v-if="activeMode === 'keyword' && suggestions.length" class="suggestions">
@@ -400,6 +414,7 @@ onBeforeUnmount(() => controller?.abort())
             <span v-if="result.engine" class="truncated-tip"> · {{ engineLabels[result.engine] }}</span>
             <span v-if="result.truncated" class="truncated-tip">（部分类型命中较多，已优先展示高相关条目）</span>
           </p>
+          <span v-if="loading" class="results-updating" role="status"><LoaderCircle :size="14" class="search-spinner" aria-hidden="true" />更新中…</span>
           <div v-if="activeMode === 'keyword' && !hasFacetFilter" class="type-filters" role="tablist" aria-label="按范围筛选">
             <button
               v-for="item in filters"
@@ -469,6 +484,7 @@ onBeforeUnmount(() => controller?.abort())
       <template v-else-if="browseResult">
         <div class="results-toolbar">
           <p class="results-summary">筛选出 <strong>{{ browseResult.total }}</strong> 篇知识条目</p>
+          <span v-if="loading" class="results-updating" role="status"><LoaderCircle :size="14" class="search-spinner" aria-hidden="true" />更新中…</span>
         </div>
         <div v-if="!browseResult.items.length" class="state-card">
           <div class="state-icon" aria-hidden="true"><SearchX :size="32" /></div>
@@ -529,7 +545,7 @@ onBeforeUnmount(() => controller?.abort())
 .input-icon { width: 18px; height: 18px; flex-shrink: 0; color: #7386a6; }
 .search-form input { min-width: 0; flex: 1; border: 0; outline: 0; font: inherit; font-size: 14px; background: transparent; color: #0f172a; }
 .search-form input::placeholder { color: #94a3b8; }
-.search-form button[type="submit"] { flex-shrink: 0; min-height: 36px; border: 0; border-radius: 8px; padding: 8px 16px; background: #2563eb; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
+.search-form button[type="submit"] { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex-shrink: 0; min-height: 36px; border: 0; border-radius: 8px; padding: 8px 16px; background: #2563eb; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
 .search-form button[type="submit"] { transition: background .18s, transform var(--motion-micro, 140ms) var(--ease-micro, cubic-bezier(0.2, 0, 0, 1)); }
 .search-form button[type="submit"]:hover { background: #1d4ed8; }
 .search-form button[type="submit"]:active:not(:disabled) { transform: scale(0.96); }
@@ -540,6 +556,10 @@ onBeforeUnmount(() => controller?.abort())
 .suggestions button { transition: border-color .16s, color .16s, background .16s, transform var(--motion-micro, 140ms) var(--ease-micro, cubic-bezier(0.2, 0, 0, 1)); }
 .suggestions button:hover { border-color: #a5b4fc; color: #2563eb; background: #fff; }
 .suggestions button:active { transform: scale(0.95); background: #eff6ff; }
+.search-spinner { flex-shrink: 0; animation: search-spin .8s linear infinite; }
+.search-spinner.is-hidden { visibility: hidden; animation: none; }
+.results-updating { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: #64748b; font-size: 12px; white-space: nowrap; }
+@keyframes search-spin { to { transform: rotate(360deg); } }
 .result-list { display: grid; gap: 8px; }
 .result-list.is-loading { opacity: .55; pointer-events: none; transition: opacity .15s; }
 .result-card { display: block; padding: 12px 16px; border: 1px solid #e2e8f0; border-radius: var(--card-radius); background: #fff; color: inherit; box-shadow: 0 2px 8px rgba(27, 54, 110, .025); transition: border-color .2s, transform .2s, box-shadow .2s; }
@@ -576,6 +596,7 @@ mark { padding: 0 2px; border-radius: 3px; color: #4338ca; background: #e0e7ff; 
   .result-card { padding: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .search-spinner { animation: none; }
   .result-card, .result-list.is-loading, .result-open-icon { transition: none; }
   .result-card:hover, .result-card:active, .suggestions button:active, .pagination button:active { transform: none; }
 }
