@@ -221,6 +221,7 @@ class KnowledgeSearchServiceTests {
         assertThat(result.items()).hasSize(1);
         assertThat(result.items().get(0).id()).isEqualTo(42L);
         assertThat(result.items().get(0).breadcrumb()).isEqualTo("MySQL / 事务与锁");
+        assertThat(result.items().get(0).score()).isEqualTo(100);
         assertThat(result.counts()).isEqualTo(new KnowledgeSearchResult.Counts(1, 0, 0, 1));
         verify(repository, never()).search(any(), anyList(), anyString(), anyInt());
     }

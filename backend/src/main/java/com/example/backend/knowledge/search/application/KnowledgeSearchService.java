@@ -26,7 +26,7 @@ public class KnowledgeSearchService {
     public static final int MAX_PAGE_SIZE = 50;
     static final int CANDIDATE_LIMIT = 500;
     static final int EXCERPT_LENGTH = 160;
-    static final int EXACT_MATCH_SCORE = 10_000;
+    static final int EXACT_MATCH_SCORE = 100;
 
     private final KnowledgeSearchRepository repository;
     private final KnowledgeTagRepository tagRepository;

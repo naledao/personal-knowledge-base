@@ -60,12 +60,13 @@ class KnowledgeSearchControllerTests {
                 "42", "exact", List.of(), "all", 1, 10, 1, 1,
                 new KnowledgeSearchResult.Counts(1, 0, 0, 1), false,
                 List.of(new KnowledgeSearchResult.Hit("question", 42, "什么是 MVCC？", "摘要",
-                        "MySQL / 事务", false, 10000))));
+                        "MySQL / 事务", false, 100))));
 
         mvc.perform(get("/api/search").param("q", "42").param("mode", "exact"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mode").value("exact"))
-                .andExpect(jsonPath("$.items[0].id").value(42));
+                .andExpect(jsonPath("$.items[0].id").value(42))
+                .andExpect(jsonPath("$.items[0].score").value(100));
 
         verify(service).search("42", "exact", "all", 1, 10);
         verify(hotKeywordService, never()).recordSearch(anyString());
