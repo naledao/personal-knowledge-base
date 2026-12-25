@@ -17,6 +17,12 @@ public class HybridIndexSyncService {
     private final HybridSearchIndex index;
     private final HybridEmbedding embedding;
     private final EsSyncRecordRepository records;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.backend.shared.application.Observability observations = com.example.backend.shared.application.Observability.NOOP;
+
+    private void item(String trigger, String op, String outcome) {
+        observations.count("sync_items_total", 1, "trigger", trigger, "op", op, "outcome", outcome);
+    }
 
     public HybridIndexSyncService(HybridQuestionRepository repository, HybridSearchIndex index, HybridEmbedding embedding, EsSyncRecordRepository records) {
         this.repository = repository;
@@ -71,7 +77,7 @@ public class HybridIndexSyncService {
     public void markFailed(Set<Long> ids, String error) {
         if (ids.isEmpty()) return;
         Map<Long, Long> pending = pendingSnapshot();
-        ids.forEach(id -> fail(id, pending.getOrDefault(id, 0L), error));
+        ids.forEach(id -> { fail(id, pending.getOrDefault(id, 0L), error); item("backup", "unknown", "failure"); });
     }
 
     /** 仅处理明确提交的 ID 与历史待同步记录，不扫描全部题目。 */
@@ -96,14 +102,14 @@ public class HybridIndexSyncService {
         Map<Long, Long> pending = pendingSnapshot();
         current.keySet().forEach(id -> pending.putIfAbsent(id, 0L));
         observer.total(pending.size());
-        synchronizeSnapshot(pending, current, observer);
+        synchronizeSnapshot(pending, current, observer, "history");
     }
 
     private void synchronizeSnapshot(Map<Long, Long> pending) {
-        synchronizeSnapshot(pending, null, new HistoryImportProgressService.Observer() {});
+        synchronizeSnapshot(pending, null, new HistoryImportProgressService.Observer() {}, "backup");
     }
 
-    private void synchronizeSnapshot(Map<Long, Long> pending, Map<Long, HybridQuestion> imported, HistoryImportProgressService.Observer observer) {
+    private void synchronizeSnapshot(Map<Long, Long> pending, Map<Long, HybridQuestion> imported, HistoryImportProgressService.Observer observer, String trigger) {
         if (pending.isEmpty()) return;
         Map<Long, HybridQuestion> current = imported == null ? new HashMap<>() : imported;
         try {
@@ -114,8 +120,8 @@ public class HybridIndexSyncService {
                 repository.findByIds(missingIds).forEach(q -> current.put(q.id(), q));
             }
         } catch (RuntimeException ex) {
-            pending.forEach((id, recordId) -> { fail(id, recordId, ex.toString()); observer.processed(id, false); });
-            log.warn("ES 定向同步初始化失败", ex);
+            pending.forEach((id, recordId) -> { fail(id, recordId, ex.toString()); observer.processed(id, false); item(trigger, "unknown", "failure"); });
+            log.warn("ES 定向同步初始化失败：{}", ex.getClass().getSimpleName());
             return;
         }
         Map<Long, Long> succeeded = new LinkedHashMap<>();
@@ -135,21 +141,21 @@ public class HybridIndexSyncService {
                 observer.processed(id, true);
             } catch (RuntimeException ex) {
                 fail(id, recordId, ex.toString());
-                observer.processed(id, false);
-                log.warn("ES 同步题目 {} 失败", id, ex);
+                observer.processed(id, false); item(trigger, current.containsKey(id) ? "upsert" : "delete", "failure");
+                log.warn("ES 同步题目失败：{}", ex.getClass().getSimpleName());
             }
         }
         if (succeeded.isEmpty()) return;
         try {
             index.refresh();
         } catch (RuntimeException ex) {
-            succeeded.forEach((id, recordId) -> fail(id, recordId, ex.toString()));
+            succeeded.forEach((id, recordId) -> { fail(id, recordId, ex.toString()); item(trigger, current.containsKey(id) ? "upsert" : "delete", "failure"); });
             observer.refreshFailed(new ArrayList<>(succeeded.keySet()));
             log.warn("ES 刷新失败", ex);
             return;
         }
         // 仅完成本次读取快照内的记录，避免误完成同步期间新提交的记录。
-        succeeded.forEach((id, recordId) -> safely(() -> records.complete(id, recordId)));
+        succeeded.forEach((id, recordId) -> { safely(() -> records.complete(id, recordId)); item(trigger, current.containsKey(id) ? "upsert" : "delete", "success"); });
     }
 
     private void fail(long id, long recordId, String error) {

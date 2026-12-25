@@ -20,17 +20,32 @@ public class HybridSearchService {
         this.embedding = embedding;
     }
     private HybridSearchCache cache;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.backend.shared.application.Observability observations = com.example.backend.shared.application.Observability.NOOP;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setCache(HybridSearchCache cache) {
         this.cache = cache;
     }
 
-    public record Result(String mode, List<Long> questionIds) {}
+    public record Result(String mode, List<Long> questionIds, String cacheState) {
+        public Result(String mode, List<Long> questionIds) { this(mode, questionIds, "disabled"); }
+    }
 
     public Result search(String query, HybridSearchFilter filter, Integer requestedLimit) {
         int limit = requestedLimit == null ? 6 : Math.min(6, requestedLimit);
-        return rank(query, filter, limit);
+        long started = System.nanoTime();
+        String engine = "unknown", outcome = "failure", range = "zero";
+        try {
+            Result result = rank(query, filter, limit);
+            engine = result.mode();
+            outcome = "hybrid".equals(engine) ? "success" : "degraded";
+            range = result.questionIds().isEmpty() ? "zero" : "1_10";
+            return result;
+        } finally {
+            observations.count("search_total", 1, "engine", engine, "page", "first", "result_range", range, "outcome", outcome);
+            observations.histogram("search_duration_ms", (System.nanoTime() - started) / 1_000_000d, "engine", engine, "cache", "disabled");
+        }
     }
 
     /** 网页端使用同一融合排名，最多保留 30 条；MCP 上限保持不变。 */
@@ -48,17 +63,19 @@ public class HybridSearchService {
         if (cached.isPresent()) {
             // 命中后仍实时检查 MySQL 筛选条件，不返回已删除或变更条件的题目。
             Set<Long> eligible = new HashSet<>(repository.findEligibleIds(filter));
-            return new Result("hybrid", cached.get().questionIds().stream().filter(eligible::contains).toList());
+            var filtered = cached.get().questionIds().stream().filter(eligible::contains).toList();
+            observations.count("cache_filtered_total", cached.get().questionIds().size() - filtered.size());
+            return new Result("hybrid", filtered, "hit");
         }
         Result result = rank(query, filter, 30);
         if (writable && "hybrid".equals(result.mode())) {
             try {
                 cache.put(query, filter, result);
             } catch (RuntimeException ex) {
-                log.warn("智能搜索缓存写入失败，保留实时检索结果");
+                writable = false; log.warn("智能搜索缓存写入失败，保留实时检索结果");
             }
         }
-        return result;
+        return new Result(result.mode(), result.questionIds(), writable ? "miss" : "error");
     }
 
     private static void validateQuery(String query) {
@@ -78,7 +95,7 @@ public class HybridSearchService {
             try {
                 vector = embedding.query(query);
             } catch (RuntimeException ex) {
-                log.warn("Ollama 查询向量生成失败，降级为 ES 关键词搜索", ex);
+                observations.count("search_degrade_total", 1, "engine", "keyword_only", "reason", "embedding"); log.warn("查询向量生成失败，降级为 ES 关键词搜索");
             }
             if (vector == null) {
                 ranked = keyword;
@@ -88,13 +105,13 @@ public class HybridSearchService {
                     ranked = fuse(keyword, index.semantic(vector, ids));
                     mode = "hybrid";
                 } catch (RuntimeException ex) {
-                    log.warn("ES 语义搜索失败，保留关键词结果", ex);
+                    observations.count("search_degrade_total", 1, "engine", "keyword_only", "reason", "semantic"); log.warn("ES 语义搜索失败，保留关键词结果");
                     ranked = keyword;
                     mode = "keyword_only";
                 }
             }
         } catch (RuntimeException ex) {
-            log.warn("ES 搜索失败，降级为 MySQL 全文搜索", ex);
+            observations.count("search_degrade_total", 1, "engine", "mysql_fallback", "reason", "es"); log.warn("ES 搜索失败，降级为 MySQL 全文搜索");
             ranked = repository.searchNaturalLanguage(query, filter, 30);
             mode = "mysql_fallback";
         }

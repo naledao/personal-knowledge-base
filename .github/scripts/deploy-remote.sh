@@ -70,10 +70,31 @@ stop_app() {
   kill -9 "$pid" 2>/dev/null || true
 }
 
+# 独立配置仅接受明确允许的键；不执行文件内容，也不输出配置值。
+agent_enabled=false
+agent_jar=''
+agent_env=()
+if [[ -f "$dir/skywalking.env" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      SW_ENABLED=*) agent_enabled="${line#*=}" ;;
+      SW_AGENT_JAR=*) agent_jar="${line#*=}" ;;
+      SW_AGENT_NAME=*|SW_AGENT_COLLECTOR_BACKEND_SERVICES=*|SW_AGENT_INSTANCE_NAME=*|SW_AGENT_SAMPLE_N_PER_3_SECS=*) agent_env+=("$line") ;;
+    esac
+  done < "$dir/skywalking.env"
+fi
+
 start_app() {
+  local -a opts=("${jvm_opts[@]}") env_opts=()
+  # 回滚始终使用原 JVM 参数，不挂载 Agent。
+  if [[ "${1:-rollback}" == new && "$agent_enabled" == true && -f "$agent_jar" ]]; then
+    opts+=(-javaagent:"$agent_jar" -Xss512k -XX:MaxMetaspaceSize=256m --add-exports java.base/sun.net.www=ALL-UNNAMED)
+    env_opts=("${agent_env[@]}")
+  fi
   # 关闭标准输入并重定向输出，确保 SSH 会话结束后 Java 进程继续运行。
   cd "$dir"
-  nohup "$java_bin" "${jvm_opts[@]}" -jar "$jar" "--server.port=$port" "${app_opts[@]}" </dev/null >>"$logfile" 2>&1 &
+  nohup env "${env_opts[@]}" "$java_bin" "${opts[@]}" -jar "$jar" "--server.port=$port" "${app_opts[@]}" </dev/null >>"$logfile" 2>&1 &
   printf '%s\n' "$!" > "$pidfile"
 }
 
@@ -99,7 +120,7 @@ old_pid="$(managed_pid)"
 stop_app "$old_pid"
 rm -f "$pidfile"
 mv -f "$jar.next" "$jar"
-start_app
+start_app new
 new_pid="$(cat "$pidfile")"
 
 if check_health "$new_pid"; then
@@ -112,7 +133,7 @@ stop_app "$(managed_pid)"
 rm -f "$pidfile"
 if [[ -f "$jar.previous" ]]; then
   cp -f "$jar.previous" "$jar"
-  start_app
+  start_app rollback
   rollback_pid="$(cat "$pidfile")"
   if check_health "$rollback_pid"; then
     echo '上一版本已恢复运行' >&2

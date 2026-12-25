@@ -18,6 +18,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /** 使用 Bearer API Key 认证远程 MCP 请求，不负责用户登录或知识整理。 */
 public class McpApiKeyAuthenticationFilter extends OncePerRequestFilter {
     private final byte[] expectedKey;
+    private com.example.backend.shared.application.Observability observations = com.example.backend.shared.application.Observability.NOOP;
+    void setObservations(com.example.backend.shared.application.Observability observations) { this.observations = observations; }
 
     /** API Key 只从服务端配置注入，不在源码中保存真实密钥。 */
     public McpApiKeyAuthenticationFilter(String apiKey) {
@@ -52,6 +54,7 @@ public class McpApiKeyAuthenticationFilter extends OncePerRequestFilter {
         if (authorization == null || !authorization.startsWith("Bearer ")
                 || !MessageDigest.isEqual(expectedKey,
                         authorization.substring(7).getBytes(StandardCharsets.UTF_8))) {
+            observations.count("auth_failure_total", 1, "channel", request.getServletPath().matches("/mcp(/.*)?") ? "mcp" : "api");
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid MCP API Key");
             return;
         }

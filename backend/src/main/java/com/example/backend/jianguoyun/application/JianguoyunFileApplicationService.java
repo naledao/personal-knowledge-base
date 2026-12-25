@@ -37,6 +37,13 @@ public class JianguoyunFileApplicationService {
      * @return 上传结果元数据
      */
     public JianguoyunUploadResult upload(JianguoyunUploadFile file) {
+        return observations.task("file_upload", () -> uploadInternal(file), result -> "success");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.backend.shared.application.Observability observations = com.example.backend.shared.application.Observability.NOOP;
+
+    private JianguoyunUploadResult uploadInternal(JianguoyunUploadFile file) {
         if (file == null) {
             throw new JianguoyunAuthException(ErrorCode.INVALID_FILE, "上传文件参数不能为空");
         }

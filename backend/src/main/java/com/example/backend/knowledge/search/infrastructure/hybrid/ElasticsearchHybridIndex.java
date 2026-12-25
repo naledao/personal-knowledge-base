@@ -11,6 +11,8 @@ import com.example.backend.knowledge.search.infrastructure.hybrid.HybridClientCo
 @Component
 @ConditionalOnProperty(name="search.hybrid.enabled", havingValue="true")
 public class ElasticsearchHybridIndex implements HybridSearchIndex {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.backend.shared.application.Observability observations = com.example.backend.shared.application.Observability.NOOP;
     private final RestClient syncClient;
     private final RestClient searchClient;
     private final String index;
@@ -35,15 +37,27 @@ public class ElasticsearchHybridIndex implements HybridSearchIndex {
     }
 
     public void upsert(HybridQuestion q, String hash, List<Double> vector) {
+        observations.measure("pkb/es/write", "es", "op", "write", () -> { upsertInternal(q, hash, vector); return null; });
+    }
+
+    private void upsertInternal(HybridQuestion q, String hash, List<Double> vector) {
         syncClient.put().uri("/{index}/_doc/{id}", index, q.id()).body(Map.of("id", q.id(), "title", q.title(), "summary", q.summary(), "answer", q.answer(), "contentHash", hash, "vector", vector)).retrieve().toBodilessEntity();
     }
     public void delete(long id) {
+        observations.measure("pkb/es/delete", "es", "op", "delete", () -> { deleteInternal(id); return null; });
+    }
+
+    private void deleteInternal(long id) {
         try {
             syncClient.delete().uri("/{index}/_doc/{id}", index, id).retrieve().toBodilessEntity();
         } catch (EsNotFoundException ignored) { /* 已删除，保持幂等。 */ }
     }
 
     public void refresh() {
+        observations.measure("pkb/es/refresh", "es", "op", "refresh", () -> { refreshInternal(); return null; });
+    }
+
+    private void refreshInternal() {
         syncClient.post().uri("/{index}/_refresh", index).retrieve().toBodilessEntity();
     }
 
@@ -51,6 +65,10 @@ public class ElasticsearchHybridIndex implements HybridSearchIndex {
 
     /** 查询当前可搜索的题目数量，不创建索引。 */
     public long count() {
+        return observations.measure("pkb/es/count", "es", "op", "count", () -> countInternal());
+    }
+
+    private long countInternal() {
         try {
             var response = searchClient.get().uri("/{index}/_count", index).retrieve().body(CountResponse.class);
             if (response == null || response.count() == null || response.count() < 0) {
@@ -67,9 +85,17 @@ public class ElasticsearchHybridIndex implements HybridSearchIndex {
         return Map.of("terms", Map.of("id", ids));
     }
     public List<Long> keyword(String query, List<Long> ids) {
+        var result = observations.measure("pkb/es/keyword", "es", "op", "keyword", () -> keywordInternal(query, ids)); observations.histogram("es_hits", result.size(), "op", "keyword"); return result;
+    }
+
+    private List<Long> keywordInternal(String query, List<Long> ids) {
         return ranked(ids, batch -> Map.of("query", Map.of("bool", Map.of("must", List.of(Map.of("multi_match", Map.of("query", query, "fields", List.of("title^3", "summary^2", "answer")))), "filter", List.of(filter(batch))))));
     }
     public List<Long> semantic(List<Double> vector, List<Long> ids) {
+        var result = observations.measure("pkb/es/semantic", "es", "op", "semantic", () -> semanticInternal(vector, ids)); observations.histogram("es_hits", result.size(), "op", "semantic"); return result;
+    }
+
+    private List<Long> semanticInternal(List<Double> vector, List<Long> ids) {
         return ranked(ids, batch -> Map.of("knn", Map.of("field", "vector", "query_vector", vector, "k", 30, "num_candidates", 100, "filter", filter(batch))));
     }
     public record RankedHit(@com.fasterxml.jackson.annotation.JsonProperty("_id") String id,

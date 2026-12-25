@@ -51,6 +51,21 @@
 		<artifactId>jedis</artifactId>
 	</dependency>
 	<dependency>
+		<groupId>org.apache.skywalking</groupId>
+		<artifactId>apm-toolkit-trace</artifactId>
+		<version>9.8.0</version>
+	</dependency>
+	<dependency>
+		<groupId>org.apache.skywalking</groupId>
+		<artifactId>apm-toolkit-meter</artifactId>
+		<version>9.8.0</version>
+	</dependency>
+	<dependency>
+		<groupId>org.apache.skywalking</groupId>
+		<artifactId>apm-toolkit-logback-1.x</artifactId>
+		<version>9.8.0</version>
+	</dependency>
+	<dependency>
 		<groupId>org.flywaydb</groupId>
 		<artifactId>flyway-mysql</artifactId>
 	</dependency>

@@ -9,6 +9,8 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 public class OpenAiHybridEmbedding implements HybridEmbedding {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.backend.shared.application.Observability observations = com.example.backend.shared.application.Observability.NOOP;
     private final RestClient searchClient;
     private final RestClient syncClient;
     private final HybridSearchProperties.Ollama config;
@@ -36,8 +38,9 @@ public class OpenAiHybridEmbedding implements HybridEmbedding {
         return count <= limit ? text : text.substring(0, text.offsetByCodePoints(0, limit));
     }
 
-    private List<Double> embed(RestClient client, String text) {
-        String input = truncate(text, maxInputChars);
+    private List<Double> embed(RestClient client, String text, String kind) {
+        observations.histogram("embedding_input_chars", text.codePointCount(0, text.length()), "kind", kind);
+        String input = truncate(text, maxInputChars); if (!input.equals(text)) observations.count("embedding_truncate_total", 1, "kind", kind);
         for (int attempt = 0; ; attempt++) {
             Response response;
             try {
@@ -56,7 +59,7 @@ public class OpenAiHybridEmbedding implements HybridEmbedding {
                 // 仅针对服务端明确报告的输入超长错误减半重试，最多两次。
                 if (attempt < 2 && length > 1 && (status == 400 || status == 500)
                         && e.getResponseBodyAsString().contains("too large to process")) {
-                    input = truncate(input, length / 2);
+                    observations.count("embedding_retry_total", 1, "kind", kind); observations.count("embedding_truncate_total", 1, "kind", kind); input = truncate(input, length / 2);
                     continue;
                 }
                 // 不传播响应体、请求头或原始异常，防止服务端回显密钥。
@@ -79,11 +82,11 @@ public class OpenAiHybridEmbedding implements HybridEmbedding {
     }
 
     @Override public List<Double> query(String text) {
-        return embed(searchClient, config.queryPrefix() + text);
+        return observations.measure("pkb/embedding/query", "embedding", "kind", "query", () -> embed(searchClient, config.queryPrefix() + text, "query"));
     }
 
     @Override public List<Double> document(String text) {
-        return embed(syncClient, config.documentPrefix() + text);
+        return observations.measure("pkb/embedding/document", "embedding", "kind", "document", () -> embed(syncClient, config.documentPrefix() + text, "document"));
     }
 
     @Override public String contentHash(HybridQuestion question) {

@@ -17,8 +17,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class McpSecurityConfig {
     @Bean
     SecurityFilterChain mcpSecurityFilterChain(HttpSecurity http,
-            @Value("${mcp.auth.api-key}") String apiKey) throws Exception {
-        McpApiKeyAuthenticationFilter apiKeyFilter = new McpApiKeyAuthenticationFilter(apiKey);
+            @Value("${mcp.auth.api-key}") String apiKey, org.springframework.beans.factory.ObjectProvider<com.example.backend.shared.application.Observability> observations) throws Exception {
+        McpApiKeyAuthenticationFilter apiKeyFilter = new McpApiKeyAuthenticationFilter(apiKey); apiKeyFilter.setObservations(observations.getIfAvailable(() -> com.example.backend.shared.application.Observability.NOOP));
         http.csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)

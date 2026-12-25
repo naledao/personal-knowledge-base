@@ -15,7 +15,10 @@ class HybridSearchCacheTests {
     private final HybridSearchService service = new HybridSearchService(repository, index, embedding);
     private final List<Long> ids = List.of(1L, 2L);
 
+    private final com.example.backend.shared.application.Observability observations = mock(com.example.backend.shared.application.Observability.class);
+
     HybridSearchCacheTests() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "observations", observations);
         service.setCache(cache);
         when(repository.findEligibleIds(filter)).thenReturn(ids);
         when(index.keyword("query", ids)).thenReturn(ids);
@@ -26,10 +29,10 @@ class HybridSearchCacheTests {
     @Test void subsequentWebPageUsesCachedRankingAndCurrentEligibility() {
         var result = new HybridSearchService.Result("hybrid", ids);
         when(cache.get("query", filter)).thenReturn(Optional.empty(), Optional.of(result));
-        assertEquals(result, service.searchForWeb("query", filter));
+        assertEquals(result.questionIds(), service.searchForWeb("query", filter).questionIds());
         when(repository.findEligibleIds(filter)).thenReturn(List.of(2L));
         assertEquals(List.of(2L), service.searchForWeb("query", filter).questionIds());
-        verify(cache).put("query", filter, result);
+        verify(cache).put("query", filter, result); verify(observations).count("cache_filtered_total", 1, new String[0]);
         verify(embedding).query("query");
         verify(index).keyword("query", ids);
         verify(index).semantic(List.of(1.0), ids);
@@ -53,6 +56,8 @@ class HybridSearchCacheTests {
         when(index.keyword("query", ids)).thenThrow(new IllegalStateException());
         when(repository.searchNaturalLanguage("query", filter, 30)).thenReturn(ids);
         assertEquals("mysql_fallback", service.searchForWeb("query", filter).mode());
+        verify(observations).count("search_degrade_total", 1, "engine", "keyword_only", "reason", "embedding");
+        verify(observations).count("search_degrade_total", 1, "engine", "mysql_fallback", "reason", "es");
         verify(cache, never()).put(anyString(), any(), any());
     }
 

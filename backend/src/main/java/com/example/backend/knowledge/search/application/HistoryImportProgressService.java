@@ -42,7 +42,7 @@ public class HistoryImportProgressService {
                 0, 0, 0, List.of(), executor.pendingTaskCount(), now, null, null, now, "排队中");
         repository.save(queued);
         activeJobId = queued.jobId();
-        try { executor.execute(() -> run(queued, sync)); }
+        try { observations.enqueue("history", executor::execute, () -> run(queued, sync)); }
         catch (RuntimeException ex) {
             try { repository.restore(queued.jobId(), previous.state() == State.IDLE ? null : previous); }
             finally { activeJobId = null; }
@@ -51,18 +51,21 @@ public class HistoryImportProgressService {
         return new JianguoyunBackupSubmission("ACCEPTED", queued.tasksAheadAtSubmit(), Instant.now(), "ES 历史导入任务已提交");
     }
 
-    private void run(HistoryImportProgress queued, HybridIndexSyncService sync) {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.backend.shared.application.Observability observations = com.example.backend.shared.application.Observability.NOOP;
+
+    private String run(HistoryImportProgress queued, HybridIndexSyncService sync) {
         var tracker = new Tracker(queued);
         tracker.write(State.RUNNING, "导入中");
         try {
             sync.importHistory(tracker);
             if (Thread.currentThread().isInterrupted()) throw new IllegalStateException("导入线程已中断");
             var state = tracker.failed == 0 ? State.SUCCEEDED : tracker.succeeded == 0 ? State.FAILED : State.PARTIAL;
-            tracker.write(state, state == State.SUCCEEDED ? "导入完成" : state == State.PARTIAL ? "部分题目导入失败" : "导入失败");
+            tracker.write(state, state == State.SUCCEEDED ? "导入完成" : state == State.PARTIAL ? "部分题目导入失败" : "导入失败"); return state == State.SUCCEEDED ? "success" : state == State.PARTIAL ? "degraded" : "failure";
         } catch (RuntimeException ex) {
             log.warn("ES 历史导入失败", ex);
             tracker.write(Thread.currentThread().isInterrupted() ? State.INTERRUPTED : State.FAILED,
-                    Thread.currentThread().isInterrupted() ? "已中断，请重新导入" : "导入失败：" + ex.getClass().getSimpleName());
+                    Thread.currentThread().isInterrupted() ? "已中断，请重新导入" : "导入失败：" + ex.getClass().getSimpleName()); return "failure";
         } finally {
             synchronized (this) { activeJobId = null; }
         }

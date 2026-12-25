@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 public class SmartSearchService {
     private final ObjectProvider<HybridSearchService> hybridProvider;
     private final KnowledgeSearchService knowledge;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.backend.shared.application.Observability observations = com.example.backend.shared.application.Observability.NOOP;
 
     public SmartSearchService(ObjectProvider<HybridSearchService> hybridProvider, KnowledgeSearchService knowledge) {
         this.hybridProvider = hybridProvider;
@@ -18,6 +20,12 @@ public class SmartSearchService {
     }
 
     public KnowledgeSearchResult search(String keyword, String entryType, String tag, Boolean starred, int page, int size) {
+        long started = System.nanoTime();
+        String engine = "unknown";
+        String outcome = "failure";
+        String range = "zero";
+        String cache = "disabled";
+        try {
         String query = SearchQuery.of(keyword).normalizedKeyword();
         if (page < 1) throw new IllegalArgumentException("页码必须大于 0");
         if (size < 1 || size > KnowledgeSearchService.MAX_PAGE_SIZE) {
@@ -30,10 +38,22 @@ public class SmartSearchService {
             // 关闭混合搜索时复用关键词排名，仍限制为题目及前 30 条。
             KnowledgeSearchResult fallback = knowledge.search(query, "keyword", "question",
                     filter.entryType(), filter.tag(), filter.starred(), 1, 30);
-            return knowledge.assembleSmart(query, fallback.items().stream().map(KnowledgeSearchResult.Hit::id).toList(),
+            engine = "disabled";
+            observations.count("search_degrade_total", 1, "engine", engine, "reason", "disabled");
+            var result = knowledge.assembleSmart(query, fallback.items().stream().map(KnowledgeSearchResult.Hit::id).toList(),
                     "disabled", page, size);
+            range = range(result.total()); outcome = "degraded";
+            return result;
         }
         HybridSearchService.Result ranked = hybrid.searchForWeb(query, filter);
-        return knowledge.assembleSmart(query, ranked.questionIds(), ranked.mode(), page, size);
+        engine = ranked.mode(); cache = ranked.cacheState();
+        var result = knowledge.assembleSmart(query, ranked.questionIds(), ranked.mode(), page, size);
+        range = range(result.total()); outcome = "hybrid".equals(engine) ? "success" : "degraded";
+        return result;
+        } finally {
+            observations.count("search_total", 1, "engine", engine, "page", page == 1 ? "first" : "later", "result_range", range, "outcome", outcome);
+            observations.histogram("search_duration_ms", (System.nanoTime() - started) / 1_000_000d, "engine", engine, "cache", cache);
+        }
     }
+    private static String range(int total) { return total == 0 ? "zero" : total <= 10 ? "1_10" : "11_30"; }
 }

@@ -7,6 +7,8 @@ import java.util.Map;
 import org.springframework.web.client.RestClient;
 
 public class OllamaHybridEmbedding implements HybridEmbedding {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.backend.shared.application.Observability observations = com.example.backend.shared.application.Observability.NOOP;
     private final RestClient searchClient;
     private final RestClient syncClient;
     private final HybridSearchProperties.Ollama config;
@@ -16,7 +18,8 @@ public class OllamaHybridEmbedding implements HybridEmbedding {
         syncClient = HybridClientConfiguration.syncClient(config.baseUrl());
     }
     public record Response(List<List<Double>> embeddings) {}
-    private List<Double> embed(RestClient client, String text) {
+    private List<Double> embed(RestClient client, String text, String kind) {
+        observations.histogram("embedding_input_chars", text.codePointCount(0, text.length()), "kind", kind);
         Response response = client.post().uri("/api/embed").body(Map.of("model", config.model(), "input", text, "truncate", true)).retrieve().body(Response.class);
         if (response == null || response.embeddings() == null || response.embeddings().size() != 1) {
             throw new IllegalStateException("Ollama 未返回有效向量");
@@ -27,8 +30,8 @@ public class OllamaHybridEmbedding implements HybridEmbedding {
         }
         return vector;
     }
-    public List<Double> query(String text) { return embed(searchClient, config.queryPrefix() + text); }
-    public List<Double> document(String text) { return embed(syncClient, config.documentPrefix() + text); }
+    public List<Double> query(String text) { return observations.measure("pkb/embedding/query", "embedding", "kind", "query", () -> embed(searchClient, config.queryPrefix() + text, "query")); }
+    public List<Double> document(String text) { return observations.measure("pkb/embedding/document", "embedding", "kind", "document", () -> embed(syncClient, config.documentPrefix() + text, "document")); }
     public String contentHash(HybridQuestion question) {
         return question.contentHash(config.model(), config.dimensions(), config.queryPrefix(), config.documentPrefix());
     }

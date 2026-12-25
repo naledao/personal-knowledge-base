@@ -21,15 +21,18 @@ import reactor.core.scheduler.Schedulers;
 @Configuration(proxyBeanMethods = false)
 public class McpSetupGateConfiguration {
     @Bean
-    static BeanPostProcessor mcpSetupGate(ObjectProvider<McpSetupRepository> repositories) {
-        return new Gate(repositories);
+    static BeanPostProcessor mcpSetupGate(ObjectProvider<McpSetupRepository> repositories, ObjectProvider<com.example.backend.shared.application.Observability> observations) {
+        return new Gate(repositories, observations);
     }
 
     private static final class Gate implements BeanPostProcessor {
         private static final Logger LOG = LoggerFactory.getLogger(Gate.class);
         private final ObjectProvider<McpSetupRepository> repositories;
 
-        private Gate(ObjectProvider<McpSetupRepository> repositories) {
+        private final ObjectProvider<com.example.backend.shared.application.Observability> observations;
+
+        private Gate(ObjectProvider<McpSetupRepository> repositories, ObjectProvider<com.example.backend.shared.application.Observability> observations) {
+            this.observations = observations;
             this.repositories = repositories;
         }
 
@@ -54,21 +57,21 @@ public class McpSetupGateConfiguration {
         }
 
         private Object wrap(Object spec) {
-            if (spec instanceof McpServerFeatures.SyncToolSpecification tool && guarded(tool.tool().name())) {
+            if (spec instanceof McpServerFeatures.SyncToolSpecification tool) {
                 return new McpServerFeatures.SyncToolSpecification(tool.tool(),
-                        (ctx, req) -> denial().map(Gate::blocked).orElseGet(() -> tool.callHandler().apply(ctx, req)));
+                        (ctx, req) -> observe(tool.tool().name(), () -> (guarded(tool.tool().name()) ? denial() : Optional.<String>empty()).map(Gate::blocked).orElseGet(() -> tool.callHandler().apply(ctx, req))));
             }
-            if (spec instanceof McpStatelessServerFeatures.SyncToolSpecification tool && guarded(tool.tool().name())) {
+            if (spec instanceof McpStatelessServerFeatures.SyncToolSpecification tool) {
                 return new McpStatelessServerFeatures.SyncToolSpecification(tool.tool(),
-                        (ctx, req) -> denial().map(Gate::blocked).orElseGet(() -> tool.callHandler().apply(ctx, req)));
+                        (ctx, req) -> observe(tool.tool().name(), () -> (guarded(tool.tool().name()) ? denial() : Optional.<String>empty()).map(Gate::blocked).orElseGet(() -> tool.callHandler().apply(ctx, req))));
             }
-            if (spec instanceof McpServerFeatures.AsyncToolSpecification tool && guarded(tool.tool().name())) {
-                return new McpServerFeatures.AsyncToolSpecification(tool.tool(), (ctx, req) -> asyncDenial()
-                        .flatMap(d -> d.map(reason -> Mono.just(blocked(reason))).orElseGet(() -> tool.callHandler().apply(ctx, req))));
+            if (spec instanceof McpServerFeatures.AsyncToolSpecification tool) {
+                return new McpServerFeatures.AsyncToolSpecification(tool.tool(), (ctx, req) -> observeAsync(tool.tool().name(), () -> (guarded(tool.tool().name()) ? asyncDenial() : Mono.just(Optional.<String>empty()))
+                        .flatMap(d -> d.map(reason -> Mono.just(blocked(reason))).orElseGet(() -> tool.callHandler().apply(ctx, req)))));
             }
-            if (spec instanceof McpStatelessServerFeatures.AsyncToolSpecification tool && guarded(tool.tool().name())) {
-                return new McpStatelessServerFeatures.AsyncToolSpecification(tool.tool(), (ctx, req) -> asyncDenial()
-                        .flatMap(d -> d.map(reason -> Mono.just(blocked(reason))).orElseGet(() -> tool.callHandler().apply(ctx, req))));
+            if (spec instanceof McpStatelessServerFeatures.AsyncToolSpecification tool) {
+                return new McpStatelessServerFeatures.AsyncToolSpecification(tool.tool(), (ctx, req) -> observeAsync(tool.tool().name(), () -> (guarded(tool.tool().name()) ? asyncDenial() : Mono.just(Optional.<String>empty()))
+                        .flatMap(d -> d.map(reason -> Mono.just(blocked(reason))).orElseGet(() -> tool.callHandler().apply(ctx, req)))));
             }
             if (spec instanceof McpServerFeatures.SyncPromptSpecification prompt) {
                 return new McpServerFeatures.SyncPromptSpecification(prompt.prompt(), (ctx, req) -> {
@@ -91,6 +94,34 @@ public class McpSetupGateConfiguration {
                         .flatMap(d -> d.isPresent() ? Mono.error(new McpError(new io.modelcontextprotocol.spec.McpSchema.JSONRPCResponse.JSONRPCError(-32000, d.get(), null))) : prompt.promptHandler().apply(ctx, req)));
             }
             return spec;
+        }
+
+        private com.example.backend.shared.application.Observability observer() {
+            return observations.getIfAvailable(() -> com.example.backend.shared.application.Observability.NOOP);
+        }
+
+        private void record(String tool, String outcome, long started) {
+            observer().count("mcp_tool_total", 1, "tool", tool, "outcome", outcome);
+            observer().histogram("mcp_tool_duration_ms", (System.nanoTime() - started) / 1_000_000d, "tool", tool, "outcome", outcome);
+        }
+
+        private CallToolResult observe(String tool, java.util.function.Supplier<CallToolResult> action) {
+            long started = System.nanoTime();
+            String outcome = "failure";
+            try {
+                CallToolResult result = action.get();
+                outcome = Boolean.TRUE.equals(result.isError()) ? "failure" : "success";
+                return result;
+            } finally { record(tool, outcome, started); }
+        }
+
+        private Mono<CallToolResult> observeAsync(String tool, java.util.function.Supplier<Mono<CallToolResult>> action) {
+            return Mono.defer(() -> {
+                long started = System.nanoTime();
+                var outcome = new java.util.concurrent.atomic.AtomicReference<>("failure");
+                return Mono.defer(action).doOnNext(result -> outcome.set(Boolean.TRUE.equals(result.isError()) ? "failure" : "success"))
+                        .doFinally(signal -> record(tool, outcome.get(), started));
+            });
         }
 
         private static boolean guarded(String name) {

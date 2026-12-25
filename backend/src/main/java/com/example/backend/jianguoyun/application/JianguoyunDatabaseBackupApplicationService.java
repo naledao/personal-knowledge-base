@@ -41,6 +41,13 @@ public class JianguoyunDatabaseBackupApplicationService {
      * @return 数据库备份与上传结果摘要
      */
     public JianguoyunDatabaseBackupResult backupToJianguoyun(String customDirectory) {
+        return observations.task("database_backup", () -> backupToJianguoyunInternal(customDirectory), result -> "success");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.backend.shared.application.Observability observations = com.example.backend.shared.application.Observability.NOOP;
+
+    private JianguoyunDatabaseBackupResult backupToJianguoyunInternal(String customDirectory) {
         // 先校验坚果云连接凭据是否已配置，未连接时快速失败，避免无意义的数据库导出
         authService.requireActiveCredential();
 

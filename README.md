@@ -245,3 +245,22 @@ ES 用户名与密码必须同时配置或同时留空；配置后所有 ES 请�
 可选 Redis 排名缓存：同时开启 `SEARCH_HYBRID_ENABLED` 和 `SEARCH_CACHE_ENABLED` 后生效，仅缓存网页智能搜索正常融合排名的前 30 个题目 ID。同一查询及筛选条件的不同分页共享缓存，命中后仍实时检查 MySQL 筛选条件并加载正文。缓存默认 120 秒过期，读取不续期；新增题目或排名变化可能在 TTL 内暂未体现。降级结果不缓存，Redis 不可用时自动实时检索。连接池最多 4 个连接，连接、读取和池等待超时默认各 500 毫秒。支持 Redis ACL 用户名和密码，也支持无密码连接。生产环境建议使用独立逻辑库（如 DB 1），凭据通过环境变量注入。默认关闭时不创建 Redis 连接池，不影响 MCP 或关键词搜索。
 
 本地 Redis 集成测试（需在 127.0.0.1:16379 启动无密码 Redis）：在 backend 目录执行 `mvnw.cmd -Dexec.skip=true -Dsearch.cache.integration=true -Dtest=RedisHybridSearchCacheTests test`。普通测试无需 Redis。
+
+### SkyWalking 可选可观测性
+
+默认不挂载 Agent；后端可独立运行，日志包含 tid。启用时仅 WARN 及以上日志通过 Toolkit gRPC 上报。部署脚本读取 `/root/service/<repo>/skywalking.env`，参考 `ops/skywalking/skywalking.env.example`，仅允许固定配置键，不执行 shell 内容。确认 Agent JAR 存在后设置 `SW_ENABLED=true`；回滚始终不挂载 Agent。保留 256 MiB 堆上限，启用时线程栈为 512 KiB、元空间上限为 256 MiB。
+
+OAP 11.1.0：将 `ops/skywalking/meter-analyzer-config/pkb.yaml` 安装至对应配置目录，在 `SW_METER_ANALYZER_ACTIVE_FILES` 原有列表末尾追加 `pkb`，不得覆盖默认列表。Agent 9.8.0 默认连接本机 11800。OAP 与 UI 的实际部署及指标验证由运维阶段完成。
+
+建议 Horizon 面板（实例维度，指标前缀 `meter_pkb_`）：
+
+| 面板 | 指标与维度 |
+| --- | --- |
+| 智能搜索 | search_total、search_degrade_total、search_duration_ms_percentile；engine、page、outcome、cache |
+| Redis | cache_ops_total、cache_duration_ms_percentile、cache_filtered_total；op、result、error_type |
+| Embedding | embedding_total、embedding_duration_ms_percentile、embedding_input_chars_percentile、embedding_truncate_total、embedding_retry_total；kind、outcome |
+| Elasticsearch | es_ops_total、es_duration_ms_percentile、es_hits_percentile；op、outcome |
+| 后台任务 | sync_items_total、task_duration_ms_percentile、task_queue_wait_ms_percentile、task_queue_size；trigger、task、outcome |
+| MCP 与鉴权 | mcp_tool_total、mcp_tool_duration_ms_percentile、auth_failure_total；tool、outcome、channel |
+
+计数器为每分钟增量，直方图展示 P50/P90/P95/P99，耗时单位毫秒。缓存命中率及失败率由对应计数器计算。自定义指标标签仅接受固定白名单，不包含查询、正文、题目 ID 或凭据。无 Agent 测试：在 backend 目录执行 `mvnw.cmd -Dexec.skip=true test`。
