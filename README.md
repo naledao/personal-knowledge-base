@@ -252,7 +252,7 @@ ES 用户名与密码必须同时配置或同时留空；配置后所有 ES 请�
 
 OAP 11.1.0：将 `ops/skywalking/meter-analyzer-config/pkb.yaml` 安装至对应配置目录，在 `SW_METER_ANALYZER_ACTIVE_FILES` 原有列表末尾追加 `pkb`，不得覆盖默认列表。Agent 9.8.0 默认连接本机 11800。OAP 与 UI 的实际部署及指标验证由运维阶段完成。
 
-建议 Horizon 面板（实例维度，指标前缀 `meter_pkb_`）：
+Horizon UI 1.0.1 自定义面板模板后续可通过 REST API [http://127.0.0.1:17128/ui-management/templates](http://127.0.0.1:17128/ui-management/templates) 导入。建议面板（实例维度，指标前缀 `meter_pkb_`）：
 
 | 面板 | 指标与维度 |
 | --- | --- |

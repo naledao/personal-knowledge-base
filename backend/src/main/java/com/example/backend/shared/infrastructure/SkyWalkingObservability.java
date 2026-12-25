@@ -50,11 +50,22 @@ public final class SkyWalkingObservability implements Observability {
         }
         return true;
     }
+    /** 未登记的 MCP 工具统一归入 other，不保留原始名称或修改调用方数组。 */
+    private static String[] normalize(String metric, String[] tags) {
+        if (("mcp_tool_total".equals(metric) || "mcp_tool_duration_ms".equals(metric))
+                && tags.length == 4 && "tool".equals(tags[0])
+                && (tags[1] == null || !VALUES.get("tool").contains(tags[1]))) {
+            var normalized = tags.clone();
+            normalized[1] = "other";
+            return normalized;
+        }
+        return tags;
+    }
     private static List<String> key(String metric, String... tags) {
         var key = new ArrayList<String>(); key.add(metric); key.addAll(Arrays.asList(tags)); return List.copyOf(key);
     }
     @Override public void count(String metric, double value, String... tags) {
-        try { recordcount(metric, value, tags); } catch (RuntimeException | LinkageError ignored) { /* 观测故障不得影响业务。 */ }
+        try { recordcount(metric, value, normalize(metric, tags)); } catch (RuntimeException | LinkageError ignored) { /* 观测故障不得影响业务。 */ }
     }
     private void recordcount(String metric, double value, String... tags) {
         if (!valid(metric, tags)) return;
@@ -65,7 +76,7 @@ public final class SkyWalkingObservability implements Observability {
         }).increment(value);
     }
     @Override public void histogram(String metric, double value, String... tags) {
-        try { recordhistogram(metric, value, tags); } catch (RuntimeException | LinkageError ignored) { /* 观测故障不得影响业务。 */ }
+        try { recordhistogram(metric, value, normalize(metric, tags)); } catch (RuntimeException | LinkageError ignored) { /* 观测故障不得影响业务。 */ }
     }
     private void recordhistogram(String metric, double value, String... tags) {
         if (!valid(metric, tags)) return;
