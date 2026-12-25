@@ -94,10 +94,29 @@ class RedisHybridSearchCacheTests {
     }
 
     @Test void redisErrorsAreSanitized() {
-        when(pool.getResource()).thenThrow(new IllegalStateException("secret-password"));
         var cache = new RedisHybridSearchCache(pool, properties, hybrid("questions", "model"));
-        var error = assertThrows(IllegalStateException.class, () -> cache.get("query", filter));
-        assertFalse(error.toString().contains("secret-password"));
-        assertNull(error.getCause());
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(RedisHybridSearchCache.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            when(pool.getResource()).thenThrow(new redis.clients.jedis.exceptions.JedisConnectionException("secret-password original-timeout-message"));
+            var readError = assertThrows(IllegalStateException.class, () -> cache.get("query", filter));
+            assertEquals("搜索缓存读取失败：JedisConnectionException", readError.getMessage());
+            doThrow(new redis.clients.jedis.exceptions.JedisDataException("secret-password original-acl-message")).when(pool).getResource();
+            var writeError = assertThrows(IllegalStateException.class, () -> cache.put("query", filter, new Result("hybrid", List.of(1L))));
+            assertEquals("搜索缓存写入失败：JedisDataException", writeError.getMessage());
+            for (var error : List.of(readError, writeError)) {
+                assertFalse(error.toString().contains("secret-password"));
+                assertFalse(error.toString().contains("original-"));
+                assertNull(error.getCause());
+            }
+            assertEquals(List.of("Redis 搜索缓存读取失败：JedisConnectionException", "Redis 搜索缓存写入失败：JedisDataException"),
+                    appender.list.stream().map(event -> event.getFormattedMessage()).toList());
+            assertTrue(appender.list.stream().allMatch(event -> event.getThrowableProxy() == null));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 }

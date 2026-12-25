@@ -11,6 +11,7 @@ import java.util.*;
 import redis.clients.jedis.JedisPool;
 
 public final class RedisHybridSearchCache implements HybridSearchCache {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RedisHybridSearchCache.class);
     private final JedisPool pool;
     private final SearchCacheProperties properties;
     private final HybridSearchProperties hybrid;
@@ -50,7 +51,8 @@ public final class RedisHybridSearchCache implements HybridSearchCache {
             return Optional.of(new Result(payload.mode(), List.copyOf(payload.ids())));
         } catch (Exception ex) {
             // 不传播 Redis 原始异常、响应正文或连接凭据。
-            throw new IllegalStateException("搜索缓存读取失败");
+            log.warn("Redis 搜索缓存读取失败：{}", ex.getClass().getSimpleName());
+            throw new IllegalStateException("搜索缓存读取失败：" + ex.getClass().getSimpleName());
         }
     }
 
@@ -60,7 +62,8 @@ public final class RedisHybridSearchCache implements HybridSearchCache {
             String value = json.writeValueAsString(new Payload(result.mode(), result.questionIds().stream().limit(30).toList()));
             jedis.setex(key(query, filter), properties.ttlSeconds(), value);
         } catch (Exception ex) {
-            throw new IllegalStateException("搜索缓存写入失败");
+            log.warn("Redis 搜索缓存写入失败：{}", ex.getClass().getSimpleName());
+            throw new IllegalStateException("搜索缓存写入失败：" + ex.getClass().getSimpleName());
         }
     }
 }
