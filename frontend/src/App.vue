@@ -71,8 +71,8 @@ function handleResize() {
 /** 路由跳转后关闭菜单，避免覆盖新页面。 */
 watch(() => route.fullPath, () => {
   closeMenu()
-  if (route.name === 'search' && typeof route.query.q === 'string') {
-    searchKeyword.value = route.query.q
+  if (route.name === 'search') {
+    searchKeyword.value = typeof route.query.q === 'string' ? route.query.q : ''
   }
 }, { immediate: true })
 
@@ -107,7 +107,7 @@ onUnmounted(() => {
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/ai" @click="closeMenu"><Bot :size="17" />AI 助手</a>
         </nav>
 
-        <form class="header-search" role="search" @submit.prevent="submitSearch">
+        <form v-if="route.name !== 'search'" class="header-search" role="search" @submit.prevent="submitSearch">
           <label for="header-search-input" class="visually-hidden">搜索知识点</label>
           <Search class="search-icon" :size="18" aria-hidden="true" />
           <SearchModeSelect v-model="searchModeModel" :options="SEARCH_MODE_OPTIONS" variant="header" />
@@ -115,7 +115,7 @@ onUnmounted(() => {
           <button data-preload-route="search" type="submit" aria-label="搜索知识">搜索</button>
         </form>
 
-        <div class="header-actions">
+        <div class="header-actions" :class="{ 'search-page-actions': route.name === 'search' }">
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/ai" class="mobile-menu-toggle native-ai-shortcut" aria-label="AI 助手" title="AI 助手" @click="closeMenu"><Bot :size="22" aria-hidden="true" /></a>
           <button type="button" class="page-refresh-button" :class="{ 'is-refreshing': pageRefreshing }" aria-label="刷新当前页面" title="刷新当前页面" @click="refreshPage">
             <RefreshCw :size="19" aria-hidden="true" />
@@ -174,3 +174,7 @@ onUnmounted(() => {
     </main>
   </div>
 </template>
+
+<style scoped>
+.search-page-actions { margin-left: auto; }
+</style>
