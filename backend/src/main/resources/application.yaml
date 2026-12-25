@@ -143,6 +143,16 @@ jianguoyun:
       queue-capacity: ${JIANGUOYUN_BACKUP_QUEUE_CAPACITY:5}
 # 可选混合搜索，默认关闭，不影响现有关键词搜索。
 search:
+  cache:
+    enabled: ${SEARCH_CACHE_ENABLED:false}
+    ttl-seconds: ${SEARCH_CACHE_TTL_SECONDS:120}
+    timeout-ms: ${SEARCH_CACHE_TIMEOUT_MS:500}
+    key-prefix: '${SEARCH_CACHE_KEY_PREFIX:pkb:}'
+    redis-host: ${SEARCH_CACHE_REDIS_HOST:127.0.0.1}
+    redis-port: ${SEARCH_CACHE_REDIS_PORT:6379}
+    redis-database: ${SEARCH_CACHE_REDIS_DATABASE:0}
+    redis-username: '${SEARCH_CACHE_REDIS_USERNAME:}'
+    redis-password: '${SEARCH_CACHE_REDIS_PASSWORD:}'
   hybrid:
     enabled: ${SEARCH_HYBRID_ENABLED:false}
     embedding-provider: ${SEARCH_HYBRID_EMBEDDING_PROVIDER:ollama}
