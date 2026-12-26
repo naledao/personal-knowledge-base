@@ -85,7 +85,7 @@ async function loadCategories(page = categoryPage.value) {
 async function loadEsCount() {
   try {
     const progress = await getHistoryImportProgress()
-    esCount.value = progress.esDocumentCount
+    esCount.value = progress.esDocumentCount ?? null
     esCountVisible.value = progress.enabled
   } catch (cause) {
     esCount.value = null
