@@ -15,6 +15,7 @@ import {
   type RandomWeightStats,
   type SearchMode,
 } from '../api/knowledge'
+import { getHistoryImportProgress } from '../api/jianguoyun'
 import { markdownToPlainText } from '../utils/plainText'
 import { formatPromptPreview } from '../utils/questionPrompt'
 import { readRememberedPage, rememberPage } from '../utils/pageMemory'
@@ -44,6 +45,8 @@ let categoryRequestSeq = 0
 const overviewLoading = ref(true)
 /** 题目总数；尚未加载成功时为 null，不展示。 */
 const questionTotal = ref<number | null>(null)
+const esCount = ref<number | null>(null)
+const esCountVisible = ref(false)
 const recentError = ref('')
 const recentItems = ref<KnowledgeQuestion[]>([])
 const starredEntries = ref<KnowledgeQuestion[]>([])
@@ -76,6 +79,18 @@ async function loadCategories(page = categoryPage.value) {
     if (reqId === categoryRequestSeq) {
       categoryLoading.value = false
     }
+  }
+}
+
+async function loadEsCount() {
+  try {
+    const progress = await getHistoryImportProgress()
+    esCount.value = progress.esDocumentCount
+    esCountVisible.value = progress.enabled
+  } catch (cause) {
+    esCount.value = null
+    esCountVisible.value = true
+    console.error('ES 题数加载失败', cause)
   }
 }
 
@@ -174,6 +189,7 @@ onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
   void loadCategories()
   void loadOverview()
+  void loadEsCount()
 })
 
 onUnmounted(() => {
@@ -187,6 +203,7 @@ onUnmounted(() => {
       <div class="home-kicker-row">
         <p class="home-kicker"><Sparkles :size="15" aria-hidden="true" />个人知识库 · 知识空间</p>
         <p v-if="questionTotal !== null" class="home-kicker home-total">题目总数 <strong>{{ questionTotal }}</strong></p>
+        <p v-if="esCountVisible" class="home-kicker">ES 已索引 <strong v-if="esCount !== null">{{ esCount }}</strong><span v-else class="home-es-unavailable">暂不可用</span></p>
       </div>
       <h1 id="home-title">探索与沉淀你的个人知识</h1>
       <p class="home-subtitle">直接搜索，按领域浏览，或随手回顾一篇笔记。</p>
@@ -336,6 +353,7 @@ onUnmounted(() => {
 .home-hero > * { position: relative; z-index: 1; }
 .home-kicker-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
 .home-kicker { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 10px; border: 1px solid #d4e2ff; border-radius: 99px; background: #ffffffa8; color: #3367b5; font-size: 12px; font-weight: 700; }
+.home-es-unavailable { color: #64748b; }
 .home-hero h1 { margin: 0; font-size: clamp(22px, 3vw, 30px); line-height: 1.3; letter-spacing: -.03em; font-weight: 800; }
 .home-subtitle { margin: 8px 0 16px; color: #677992; font-size: 14px; }
 .home-search { display: flex; align-items: center; gap: 10px; width: min(100%, 690px); padding: 5px 5px 5px 14px; border: 1px solid #cedaeb; border-radius: 12px; background: #fff; box-shadow: 0 4px 16px rgba(30, 64, 175, .055); }
