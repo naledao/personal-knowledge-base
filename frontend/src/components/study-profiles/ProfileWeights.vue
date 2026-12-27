@@ -18,14 +18,14 @@ function formatDrawnTime(value: string | null) { return value ? value.replace('T
               <HelpButton size="sm" label="查看出题权重说明" @click="openHelp('weights')" />
             </div>
             <div class="weight-actions">
-              <button type="button" class="mini-btn" :disabled="weightsLoading" @click="emit('refresh')">
+              <button type="button" class="mini-btn" :disabled="weightsLoading || weightsResetting" @click="emit('refresh')">
                 <RefreshCw :size="13" :class="{ 'is-spin': weightsLoading }" />
                 <span>刷新</span>
               </button>
               <button
                 type="button"
                 class="mini-btn is-danger"
-                :disabled="weightsResetting || !weightSummary || weightSummary.totalCount === 0"
+                :disabled="weightsLoading || weightsResetting || !weightSummary || weightSummary.totalCount === 0"
                 @click="emit('reset')"
               >
                 <LoaderCircle v-if="weightsResetting" :size="13" class="is-spin" />

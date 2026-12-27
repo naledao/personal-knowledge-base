@@ -167,7 +167,7 @@ const maxWeightProbability = computed(() => {
   return items.reduce((max, item) => Math.max(max, item.drawProbability), 0)
 })
 
-async function loadScopeWeights(profileCode = selectedCode.value, scopeSource = form.scopeSource) {
+async function loadScopeWeights(profileCode = selectedCode.value, scopeSource = form.scopeSource, refreshTopics = false) {
   weightsSuccess.value = ''
   if (!profileCode || isCreating.value) {
     weightSummary.value = null
@@ -178,13 +178,30 @@ async function loadScopeWeights(profileCode = selectedCode.value, scopeSource = 
   weightsLoading.value = true
   weightsError.value = ''
   try {
-    const data = await getStudyScopeWeights(profileCode, scopeSource)
-    if (reqId === weightRequestSeq) {
-      weightSummary.value = data
+    const [data, latestProfiles] = await Promise.all([
+      getStudyScopeWeights(profileCode, scopeSource),
+      refreshTopics ? listStudyProfiles() : null,
+    ])
+    if (reqId !== weightRequestSeq || selectedCode.value !== profileCode || form.scopeSource !== scopeSource) return
+    if (latestProfiles) {
+      const latest = latestProfiles.find((profile) => profile.profileCode === profileCode)
+      const cached = profiles.value.find((profile) => profile.profileCode === profileCode)
+      if (!latest || !cached) {
+        weightsError.value = '当前画像不存在，请刷新画像列表。'
+        return
+      }
+      const latestText = latest.topics.join('\n')
+      // 在请求返回后比较，保护刷新期间输入的内容。缓存只更新大纲，作为下次比较的基准。
+      const edited = form.topicsText !== cached.topics.join('\n')
+      if (form.topicsText !== latestText && (!edited || window.confirm('自定义出题大纲有未保存的修改，是否用服务端最新大纲覆盖？'))) {
+        form.topicsText = latestText
+      }
+      cached.topics = latest.topics
     }
+    weightSummary.value = data
   } catch (err) {
     if (reqId === weightRequestSeq) {
-      weightsError.value = extractStudyProfileError(err, '加载出题权重失败。')
+      weightsError.value = extractStudyProfileError(err, refreshTopics ? '刷新大纲和出题权重失败。' : '加载出题权重失败。')
     }
   } finally {
     if (reqId === weightRequestSeq) {
@@ -250,6 +267,8 @@ function selectProfile(profile: StudyProfileDetail) {
 
 function startCreate() {
   clearNotice()
+  ++weightRequestSeq
+  weightsLoading.value = false
   isCreating.value = true
   selectedCode.value = ''
   form.profileCode = ''
@@ -395,7 +414,7 @@ onMounted(() => {
             <div v-if="successMessage" class="banner is-success" role="status"><CheckCircle2 :size="17" />{{ successMessage }}</div>
             <div v-if="errorMessage" class="banner is-error" role="alert"><AlertCircle :size="17" />{{ errorMessage }}</div>
           </div>
-          <ProfileWeights v-if="!isCreating && selectedCode" v-model:keyword="weightKeyword" v-model:sort-order="weightSortOrder" :weight-summary="weightSummary" :weights-loading="weightsLoading" :weights-resetting="weightsResetting" :weights-error="weightsError" :weights-success="weightsSuccess" :filtered-weight-items="filteredWeightItems" :max-weight-probability="maxWeightProbability" @refresh="loadScopeWeights()" @reset="handleResetWeights" @help="openHelp" />
+          <ProfileWeights v-if="!isCreating && selectedCode" v-model:keyword="weightKeyword" v-model:sort-order="weightSortOrder" :weight-summary="weightSummary" :weights-loading="weightsLoading" :weights-resetting="weightsResetting" :weights-error="weightsError" :weights-success="weightsSuccess" :filtered-weight-items="filteredWeightItems" :max-weight-probability="maxWeightProbability" @refresh="loadScopeWeights(selectedCode, form.scopeSource, true)" @reset="handleResetWeights" @help="openHelp" />
           <section v-else class="weight-card"><h2 class="panel-title">出题权重分布</h2><div class="weight-empty">暂无权重数据</div></section>
         </div>
       </template>
