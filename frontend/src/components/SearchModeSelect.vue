@@ -192,6 +192,7 @@ onDeactivated(() => closeMenu())
 }
 
 .variant-home .mode-trigger { padding: 6px 9px 6px 11px; border: 1px solid #d4e2ff; border-radius: 8px; background: #eff6ff; color: #1d4ed8; font-size: 13px; font-weight: 650; }
+.variant-home .mode-trigger-icon { flex-shrink: 0; }
 .variant-home .mode-trigger:hover { border-color: #b8d0fb; background: #e3efff; }
 .variant-home .mode-trigger.open, .variant-home .mode-trigger:focus-visible { border-color: #2563eb; box-shadow: 0 0 0 3px #2563eb18; }
 @media (max-width: 520px) {
