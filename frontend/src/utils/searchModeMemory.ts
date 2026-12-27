@@ -47,7 +47,7 @@ export const SEARCH_MODE_OPTIONS: { value: SearchMode; label: string; short: str
   { value: 'exact', label: '精确搜索（问题 ID）', short: '问题 ID' },
 ]
 
-/** 搜索模式图标：首页 Hero 与顶部导航栏共用，保持三处搜索框模式图标一致。 */
+/** 搜索模式图标：首页 Hero 与顶部导航栏共用，保持首页与顶部导航栏搜索框模式图标一致。 */
 export const SEARCH_MODE_ICONS: Record<SearchMode, Component> = {
   keyword: TextSearch,
   smart: Sparkles,
