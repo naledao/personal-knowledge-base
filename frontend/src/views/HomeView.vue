@@ -22,13 +22,15 @@ import { readRememberedPage, rememberPage } from '../utils/pageMemory'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from '../utils/searchModeMemory'
 import SearchModeSelect from '../components/SearchModeSelect.vue'
 import ListPagination from '../components/ListPagination.vue'
-import { ArrowRight, ArrowUpRight, CircleHelp, Clock3, Layers3, RotateCcw, Search, Shuffle, Sparkles, Star, Tag, X } from '@lucide/vue'
+import { ArrowRight, ArrowUpRight, CircleHelp, Clock3, Hash, Layers3, RotateCcw, Search, Shuffle, Sparkles, Star, Tag, TextSearch, X } from '@lucide/vue'
 import SmartIcon from '../components/SmartIcon.vue'
 import { useRandomQuestion } from '../composables/useRandomQuestion'
 
 const router = useRouter()
 const { loading: randomLoading, errorMessage: randomError, goRandom } = useRandomQuestion()
 const keyword = ref('')
+const modeIcons = { keyword: TextSearch, smart: Sparkles, exact: Hash }
+const homeModeOptions = SEARCH_MODE_OPTIONS.map((option) => ({ ...option, icon: modeIcons[option.value] }))
 const searchModeModel = computed<SearchMode>({
   get: () => rememberedSearchMode.value,
   set: (value) => rememberSearchMode(value),
@@ -209,7 +211,7 @@ onUnmounted(() => {
       <p class="home-subtitle">直接搜索，按领域浏览，或随手回顾一篇笔记。</p>
       <form class="home-search" role="search" @submit.prevent="search">
         <Search class="home-search-icon" :size="20" aria-hidden="true" />
-        <SearchModeSelect v-model="searchModeModel" :options="SEARCH_MODE_OPTIONS" variant="home" />
+        <SearchModeSelect v-model="searchModeModel" :options="homeModeOptions" variant="home" />
         <input data-preload-route="search" v-model="keyword" type="search" :inputmode="rememberedSearchMode === 'exact' ? 'numeric' : 'search'" aria-label="搜索知识库" :placeholder="searchPlaceholder" autocomplete="off" />
         <button data-preload-route="search" type="submit"><span><span class="home-search-verb">开始</span>搜索</span><ArrowRight class="home-search-arrow" :size="17" aria-hidden="true" /></button>
       </form>

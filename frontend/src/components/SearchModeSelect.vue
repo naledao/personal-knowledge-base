@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends string">
-import { computed, nextTick, onBeforeUnmount, onDeactivated, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, useId, type Component } from 'vue'
 import { Check, ChevronDown } from '@lucide/vue'
 
 /**
@@ -8,7 +8,7 @@ import { Check, ChevronDown } from '@lucide/vue'
  */
 const props = defineProps<{
   modelValue: T
-  options: { value: T; label: string; short?: string }[]
+  options: { value: T; label: string; short?: string; icon?: Component }[]
   /** header：顶部导航；form：搜索页；home：首页。 */
   variant?: 'header' | 'form' | 'home'
 }>()
@@ -19,7 +19,7 @@ const trigger = ref<HTMLButtonElement | null>(null)
 const menu = ref<HTMLElement | null>(null)
 const position = ref({ top: 0, left: 0, minWidth: 0 })
 const activeIndex = ref(0)
-const menuId = `mode-menu-${Math.random().toString(36).slice(2, 8)}`
+const menuId = `mode-menu-${useId()}`
 const kind = computed(() => props.variant ?? 'form')
 const current = computed(() => props.options.find((item) => item.value === props.modelValue))
 const menuStyle = computed(() => ({
@@ -131,28 +131,35 @@ onDeactivated(() => closeMenu())
       ref="trigger"
       type="button"
       :class="['mode-trigger', { open }]"
+      role="combobox"
       aria-haspopup="listbox"
       :aria-expanded="open"
-      :aria-controls="menuId"
-      aria-label="搜索模式"
+      :aria-controls="open ? menuId : undefined"
+      :aria-activedescendant="open && options[activeIndex] ? `${menuId}-${activeIndex}` : undefined"
+      :aria-label="current ? `搜索模式：${current.label}` : '搜索模式'"
       @click="toggle"
       @keydown.down.prevent="openMenu"
     >
+      <component v-if="current?.icon" :is="current.icon" class="mode-trigger-icon" :size="16" aria-hidden="true" />
       <span class="mode-trigger-label">{{ current?.short ?? current?.label }}</span>
       <ChevronDown class="mode-trigger-chevron" :size="14" aria-hidden="true" />
     </button>
     <Teleport to="body">
       <Transition name="mode-menu">
-        <ul v-if="open" :id="menuId" ref="menu" class="mode-menu" role="listbox" aria-label="搜索模式" :style="menuStyle">
+        <ul v-if="open" :id="menuId" ref="menu" :class="['mode-menu', `mode-menu--${kind}`]" role="listbox" aria-label="搜索模式" :style="menuStyle">
           <li
             v-for="(item, index) in options"
             :key="item.value"
+            :id="`${menuId}-${index}`"
             role="option"
             :aria-selected="item.value === modelValue"
             :class="['mode-option', { selected: item.value === modelValue, active: index === activeIndex }]"
             @mouseenter="activeIndex = index"
             @click="choose(item.value)"
           >
+            <span v-if="item.icon" class="mode-option-icon" aria-hidden="true">
+              <component :is="item.icon" :size="16" />
+            </span>
             <span>{{ item.label }}</span>
             <Check v-if="item.value === modelValue" class="mode-option-check" :size="16" aria-hidden="true" />
           </li>
@@ -184,10 +191,11 @@ onDeactivated(() => closeMenu())
   .variant-form .mode-trigger:hover, .variant-form .mode-trigger.open, .variant-form .mode-trigger:focus-visible { background: transparent; box-shadow: none; color: #2563eb; }
 }
 
-.variant-home .mode-trigger { padding: 6px 9px 6px 11px; border: 1px solid #dbe3f0; border-radius: 8px; background: #f1f5f9; color: #1e293b; font-size: 13px; font-weight: 650; }
-.variant-home .mode-trigger:hover { border-color: #c7d2e3; background: #e8eef6; color: #1e293b; }
-.variant-home .mode-trigger.open, .variant-home .mode-trigger:focus-visible { border-color: #417de2; background: #f1f5f9; box-shadow: 0 0 0 3px #2563eb18; }
+.variant-home .mode-trigger { padding: 6px 9px 6px 11px; border: 1px solid #d4e2ff; border-radius: 8px; background: #eff6ff; color: #1d4ed8; font-size: 13px; font-weight: 650; }
+.variant-home .mode-trigger:hover { border-color: #b8d0fb; background: #e3efff; }
+.variant-home .mode-trigger.open, .variant-home .mode-trigger:focus-visible { border-color: #2563eb; box-shadow: 0 0 0 3px #2563eb18; }
 @media (max-width: 520px) {
+  .variant-home .mode-trigger-icon { display: none; }
   .variant-home .mode-trigger { padding: 6px 8px 6px 2px; border-width: 0 1px 0 0; border-radius: 0; background: transparent; box-shadow: none; font-size: 13px; }
   .variant-home .mode-trigger:hover, .variant-home .mode-trigger.open, .variant-home .mode-trigger:focus-visible { background: transparent; box-shadow: none; color: #2563eb; }
 }
@@ -199,6 +207,14 @@ onDeactivated(() => closeMenu())
 .mode-option.selected { color: #2563eb; }
 .mode-option-check { flex-shrink: 0; color: #2563eb; }
 @media (max-width: 640px) { .mode-option { padding: 13px 14px; font-size: 15px; } }
+
+.mode-menu--home { border-color: #d4e2ff; box-shadow: 0 12px 32px rgba(30, 64, 175, .14); }
+.mode-menu--home .mode-option { justify-content: flex-start; gap: 10px; padding: 8px 10px; }
+.mode-menu--home .mode-option-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; height: 28px; border-radius: 8px; background: #eff6ff; color: #2563eb; }
+.mode-menu--home .mode-option.active { background: #f1f6ff; }
+.mode-menu--home .mode-option.selected { background: #eff6ff; color: #1d4ed8; }
+.mode-menu--home .mode-option.selected .mode-option-icon { background: #2563eb; color: #fff; }
+.mode-menu--home .mode-option-check { margin-left: auto; }
 
 .mode-menu { transform-origin: top left; }
 .mode-menu-enter-active { transition: opacity 180ms var(--ease-enter, cubic-bezier(0.22, 1, 0.36, 1)), transform 180ms var(--ease-enter, cubic-bezier(0.22, 1, 0.36, 1)); }
