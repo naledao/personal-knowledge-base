@@ -211,7 +211,7 @@ async function loadScopeWeights(profileCode = selectedCode.value, scopeSource = 
 }
 
 async function handleResetWeights() {
-  if (!selectedCode.value || isCreating.value || weightsResetting.value) return
+  if (!selectedCode.value || isCreating.value || weightsResetting.value || weightsLoading.value) return
   if (!window.confirm('确定将当前范围来源下的全部出题权重重置为初始值 1 吗？')) return
   clearNotice()
   weightsSuccess.value = ''
