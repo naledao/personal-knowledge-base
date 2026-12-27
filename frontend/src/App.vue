@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { routeNavigationDirection } from './router'
-import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from './utils/searchModeMemory'
+import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS_WITH_ICONS } from './utils/searchModeMemory'
 import SearchModeSelect from './components/SearchModeSelect.vue'
 import type { SearchMode } from './api/knowledge'
 import { BookOpenText, House, Compass, Search, KeyRound, Menu, X, RefreshCw, ServerCog, ChevronRight, Bot, PenTool, ArrowDownToLine, Globe, Cloud, Database, SlidersHorizontal } from '@lucide/vue'
@@ -110,7 +110,7 @@ onUnmounted(() => {
         <form v-if="route.name !== 'search'" class="header-search" role="search" @submit.prevent="submitSearch">
           <label for="header-search-input" class="visually-hidden">搜索知识点</label>
           <Search class="search-icon" :size="18" aria-hidden="true" />
-          <SearchModeSelect v-model="searchModeModel" :options="SEARCH_MODE_OPTIONS" variant="header" />
+          <SearchModeSelect v-model="searchModeModel" :options="SEARCH_MODE_OPTIONS_WITH_ICONS" variant="header" />
           <input data-preload-route="search" id="header-search-input" v-model="searchKeyword" type="search" :placeholder="searchPlaceholder" :inputmode="searchMode === 'exact' ? 'numeric' : 'search'" autocomplete="off" />
           <button data-preload-route="search" type="submit" aria-label="搜索知识">搜索</button>
         </form>

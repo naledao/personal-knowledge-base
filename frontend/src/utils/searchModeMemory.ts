@@ -1,4 +1,5 @@
-import { ref } from 'vue'
+import { ref, type Component } from 'vue'
+import { Hash, Sparkles, TextSearch } from '@lucide/vue'
 import type { SearchMode } from '../api/knowledge'
 
 /**
@@ -45,3 +46,16 @@ export const SEARCH_MODE_OPTIONS: { value: SearchMode; label: string; short: str
   { value: 'smart', label: '智能搜索', short: '智能搜索' },
   { value: 'exact', label: '精确搜索（问题 ID）', short: '问题 ID' },
 ]
+
+/** 搜索模式图标：首页 Hero 与顶部导航栏共用，保持三处搜索框模式图标一致。 */
+export const SEARCH_MODE_ICONS: Record<SearchMode, Component> = {
+  keyword: TextSearch,
+  smart: Sparkles,
+  exact: Hash,
+}
+
+/** 带图标的搜索模式选项：供首页与顶部导航栏使用；form 变体仍使用不带图标的 SEARCH_MODE_OPTIONS。 */
+export const SEARCH_MODE_OPTIONS_WITH_ICONS = SEARCH_MODE_OPTIONS.map((option) => ({
+  ...option,
+  icon: SEARCH_MODE_ICONS[option.value],
+}))

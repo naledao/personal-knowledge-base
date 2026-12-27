@@ -178,9 +178,10 @@ onDeactivated(() => closeMenu())
 .mode-trigger-chevron { flex-shrink: 0; opacity: .7; transition: transform .18s; }
 .mode-trigger.open .mode-trigger-chevron { transform: rotate(180deg); }
 
-.variant-header .mode-trigger { padding: 3px 6px 3px 9px; border-radius: 6px; background: #e0e7ff; color: #3730a3; font-size: 11px; font-weight: 700; }
-.variant-header .mode-trigger:hover, .variant-header .mode-trigger.open { background: #c7d2fe; color: #3730a3; }
-.variant-header .mode-trigger:focus-visible { box-shadow: 0 0 0 2px #93c5fd; }
+.variant-header .mode-trigger { gap: 4px; padding: 4px 7px 4px 8px; border: 1px solid #d4e2ff; border-radius: 7px; background: #eff6ff; color: #1d4ed8; font-size: 12px; font-weight: 650; }
+.variant-header .mode-trigger-icon { flex-shrink: 0; width: 14px; height: 14px; }
+.variant-header .mode-trigger:hover { border-color: #b8d0fb; background: #e3efff; }
+.variant-header .mode-trigger.open, .variant-header .mode-trigger:focus-visible { border-color: #2563eb; box-shadow: 0 0 0 3px #2563eb18; }
 .variant-header .mode-trigger-chevron { width: 12px; height: 12px; }
 
 .variant-form .mode-trigger { padding: 6px 9px 6px 11px; border: 1px solid #dbe3f0; border-radius: 10px; background: #f1f5f9; color: #1e293b; font-size: 13px; font-weight: 650; }
@@ -216,6 +217,13 @@ onDeactivated(() => closeMenu())
 .mode-menu--home .mode-option.selected { background: #eff6ff; color: #1d4ed8; }
 .mode-menu--home .mode-option.selected .mode-option-icon { background: #2563eb; color: #fff; }
 .mode-menu--home .mode-option-check { margin-left: auto; }
+.mode-menu--header { border-color: #d4e2ff; box-shadow: 0 12px 32px rgba(30, 64, 175, .14); }
+.mode-menu--header .mode-option { justify-content: flex-start; gap: 10px; padding: 8px 10px; }
+.mode-menu--header .mode-option-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; height: 28px; border-radius: 8px; background: #eff6ff; color: #2563eb; }
+.mode-menu--header .mode-option.active { background: #f1f6ff; }
+.mode-menu--header .mode-option.selected { background: #eff6ff; color: #1d4ed8; }
+.mode-menu--header .mode-option.selected .mode-option-icon { background: #2563eb; color: #fff; }
+.mode-menu--header .mode-option-check { margin-left: auto; }
 
 .mode-menu { transform-origin: top left; }
 .mode-menu-enter-active { transition: opacity 180ms var(--ease-enter, cubic-bezier(0.22, 1, 0.36, 1)), transform 180ms var(--ease-enter, cubic-bezier(0.22, 1, 0.36, 1)); }

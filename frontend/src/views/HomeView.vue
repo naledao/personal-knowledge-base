@@ -19,18 +19,17 @@ import { getHistoryImportProgress } from '../api/jianguoyun'
 import { markdownToPlainText } from '../utils/plainText'
 import { formatPromptPreview } from '../utils/questionPrompt'
 import { readRememberedPage, rememberPage } from '../utils/pageMemory'
-import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from '../utils/searchModeMemory'
+import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS_WITH_ICONS } from '../utils/searchModeMemory'
 import SearchModeSelect from '../components/SearchModeSelect.vue'
 import ListPagination from '../components/ListPagination.vue'
-import { ArrowRight, ArrowUpRight, CircleHelp, Clock3, Hash, Layers3, RotateCcw, Search, Shuffle, Sparkles, Star, Tag, TextSearch, X } from '@lucide/vue'
+import { ArrowRight, ArrowUpRight, CircleHelp, Clock3, Layers3, RotateCcw, Search, Shuffle, Sparkles, Star, Tag, X } from '@lucide/vue'
 import SmartIcon from '../components/SmartIcon.vue'
 import { useRandomQuestion } from '../composables/useRandomQuestion'
 
 const router = useRouter()
 const { loading: randomLoading, errorMessage: randomError, goRandom } = useRandomQuestion()
 const keyword = ref('')
-const modeIcons = { keyword: TextSearch, smart: Sparkles, exact: Hash }
-const homeModeOptions = SEARCH_MODE_OPTIONS.map((option) => ({ ...option, icon: modeIcons[option.value] }))
+const homeModeOptions = SEARCH_MODE_OPTIONS_WITH_ICONS
 const searchModeModel = computed<SearchMode>({
   get: () => rememberedSearchMode.value,
   set: (value) => rememberSearchMode(value),
