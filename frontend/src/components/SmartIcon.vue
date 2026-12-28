@@ -5,7 +5,7 @@ import {
   Activity, Binary, Blocks, BookMarked, Box, BrainCircuit, Braces, Bug,
   Cable, Cloud, Code2, Cpu, Database, FileCode2, FolderCode, GitBranch,
   HardDrive, Layers3, Lightbulb, Network, Package, PanelsTopLeft,
-  RadioTower, Server, ShieldCheck, Terminal, Workflow,
+  RadioTower, Server, ShieldCheck, Split, Terminal, Workflow,
 } from '@lucide/vue'
 const linuxIcon = () => import('@iconify-icons/devicon/linux')
 const ubuntuIcon = () => import('@iconify-icons/devicon/ubuntu')
@@ -43,9 +43,11 @@ const props = withDefaults(defineProps<{
   text: string
   secondaryText?: string
   size?: number
+  neutralFallback?: boolean
 }>(), {
   secondaryText: '',
   size: 22,
+  neutralFallback: false,
 })
 
 // 优先匹配真实技术 Logo；按需加载本地模块，不依赖第三方图标服务。
@@ -63,7 +65,7 @@ const technologyRules = [
   { pattern: /elastic\s*search|elasticsearch/i, icon: elasticsearchIcon },
   { pattern: /node\.?js|nodejs/i, icon: nodeIcon },
   { pattern: /vue(?:\.?js)?|vue3/i, icon: vueIcon },
-  { pattern: /react/i, icon: reactIcon },
+  { pattern: /\breact(?:\.?js)?\b/i, icon: reactIcon },
   { pattern: /ubuntu/i, icon: ubuntuIcon },
   { pattern: /linux|\bgnu\b/i, icon: linuxIcon },
   { pattern: /java(?!script)/i, icon: javaIcon },
@@ -72,7 +74,7 @@ const technologyRules = [
   { pattern: /python/i, icon: pythonIcon },
   { pattern: /golang|go\s*语言|\bgo\b/i, icon: goIcon },
   { pattern: /github/i, icon: githubIcon },
-  { pattern: /git(?!hub|lab)/i, icon: gitIcon },
+  { pattern: /\bgit(?!hub|lab)\b/i, icon: gitIcon },
   { pattern: /jenkins/i, icon: jenkinsIcon },
   { pattern: /maven/i, icon: mavenIcon },
   { pattern: /gradle/i, icon: gradleIcon },
@@ -80,7 +82,7 @@ const technologyRules = [
   { pattern: /grafana/i, icon: grafanaIcon },
   { pattern: /hadoop/i, icon: hadoopIcon },
   { pattern: /tomcat/i, icon: tomcatIcon },
-  { pattern: /bash/i, icon: bashIcon },
+  { pattern: /\bbash\b/i, icon: bashIcon },
 ]
 
 // 无品牌 Logo 时，根据知识领域选择线条图标。
@@ -88,7 +90,8 @@ const semanticRules = [
   { pattern: /dubbo|微服务|rpc|grpc|服务治理|注册中心|nacos|zookeeper/i, icon: Network },
   { pattern: /消息队列|消息中间件|生产者|消费者|\bmq\b/i, icon: RadioTower },
   { pattern: /缓存|数据库|索引|事务|\bsql\b|持久化|存储/i, icon: Database },
-  { pattern: /网络|\btcp\b|\budp\b|https?|\bdns\b|socket|负载均衡|网关/i, icon: Cable },
+  { pattern: /load\s*balancer|load\s*balancing|负载均衡/i, icon: Split },
+  { pattern: /网络|\btcp\b|\budp\b|https?|\bdns\b|socket|网关/i, icon: Cable },
   { pattern: /容器|编排|部署|devops|运维|ci\/cd/i, icon: Blocks },
   { pattern: /安全|认证|鉴权|授权|权限|加密|\bjwt\b|oauth/i, icon: ShieldCheck },
   { pattern: /算法|数据结构|排序|二叉树|图论|哈希/i, icon: Binary },
@@ -134,21 +137,27 @@ function findSemantic(value: string) {
 }
 
 const hash = computed(() => stableHash(props.text))
-const palette = computed(() => palettes[hash.value % palettes.length]!)
+const neutralPalette = { background: '#eef2f6', color: '#64748b' }
 const resolved = computed(() => {
   const logo = findTechnology(props.text)
-  if (logo) return { logo, symbol: null }
+  if (logo) return { logo, symbol: null, matched: true }
   const semantic = findSemantic(props.text)
-  if (semantic) return { logo: null, symbol: semantic }
+  if (semantic) return { logo: null, symbol: semantic, matched: true }
   const secondaryLogo = findTechnology(props.secondaryText)
-  if (secondaryLogo) return { logo: secondaryLogo, symbol: null }
+  if (secondaryLogo) return { logo: secondaryLogo, symbol: null, matched: true }
   const secondarySemantic = findSemantic(props.secondaryText)
-  return { logo: null, symbol: secondarySemantic ?? fallbackIcons[hash.value % fallbackIcons.length]! }
+  if (secondarySemantic) return { logo: null, symbol: secondarySemantic, matched: true }
+  return {
+    logo: null,
+    symbol: props.neutralFallback ? Layers3 : fallbackIcons[hash.value % fallbackIcons.length]!,
+    matched: false,
+  }
 })
+const palette = computed(() => (props.neutralFallback && !resolved.value.matched ? neutralPalette : palettes[hash.value % palettes.length]!))
 
 // 仅加载当前命中的品牌图标，避免首页打包所有 SVG 数据。
 const logoData = shallowRef<Awaited<ReturnType<typeof linuxIcon>>['default'] | null>(null)
-const fallbackSymbol = computed(() => fallbackIcons[hash.value % fallbackIcons.length]!)
+const fallbackSymbol = computed(() => (props.neutralFallback ? Layers3 : fallbackIcons[hash.value % fallbackIcons.length]!))
 
 watch(() => resolved.value.logo, async (load, _previous, onCleanup) => {
   let active = true

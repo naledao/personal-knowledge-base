@@ -300,7 +300,7 @@ onUnmounted(() => {
       <p v-else-if="!categories.length" class="home-status">暂无分类</p>
       <div v-else class="category-grid">
         <RouterLink v-for="(category, index) in categories" :key="category.id" :to="`/categories/${category.id}`" class="category-card stagger-enter" :style="{ '--stagger-index': index }">
-          <div class="category-card-top"><SmartIcon class="category-icon" :text="category.name" :size="22" /><ArrowUpRight class="category-arrow" :size="19" aria-hidden="true" /></div><h3>{{ category.name }}</h3>
+          <div class="category-card-top"><SmartIcon class="category-icon" :text="category.name" :size="22" neutral-fallback /><ArrowUpRight class="category-arrow" :size="19" aria-hidden="true" /></div><h3>{{ category.name }}</h3>
           <p v-if="category.description">{{ category.description }}</p>
         </RouterLink>
       </div>
