@@ -9,6 +9,12 @@ export interface KnowledgeCategory {
   sortOrder: number
   createdAt: string | null
   updatedAt: string | null
+  iconDataUrl?: string | null
+}
+
+export interface CategoryIconResponse {
+  categoryId: number
+  iconDataUrl: string | null
 }
 
 export interface KnowledgeTopic {
@@ -103,6 +109,18 @@ export async function getCategories(pageNum = 1): Promise<PageResult<KnowledgeCa
 
 export async function getCategory(id: number): Promise<KnowledgeCategory> {
   const { data } = await client.get<KnowledgeCategory>(`/categories/${id}`)
+  return data
+}
+
+/** 上传或替换分类自定义图标（128×128 PNG Data URL）。 */
+export async function saveCategoryIcon(id: number, dataUrl: string): Promise<CategoryIconResponse> {
+  const { data } = await client.put<CategoryIconResponse>(`/categories/${id}/icon`, { dataUrl })
+  return data
+}
+
+/** 清除分类自定义图标，恢复默认匹配图标。 */
+export async function deleteCategoryIcon(id: number): Promise<CategoryIconResponse> {
+  const { data } = await client.delete<CategoryIconResponse>(`/categories/${id}/icon`)
   return data
 }
 

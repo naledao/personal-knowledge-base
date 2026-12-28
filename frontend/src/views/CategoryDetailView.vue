@@ -1,11 +1,15 @@
 <script setup lang='ts'>
-import { Home, ChevronRight, Layers3, BookOpen, ArrowUpRight, CircleHelp, AlertCircle } from '@lucide/vue'
+import { Home, ChevronRight, Layers3, BookOpen, ArrowUpRight, CircleHelp, AlertCircle, ImagePlus, RotateCcw, LoaderCircle, X } from '@lucide/vue'
 import axios from 'axios'
 import { computed, ref, watch } from 'vue'
 import { useCachedRoute } from '../router/useCachedRoute'
-import { getCategory, getTopics, type KnowledgeCategory, type KnowledgeTopic } from '../api/knowledge'
+import { deleteCategoryIcon, errorDetail, getCategory, getTopics, saveCategoryIcon, type KnowledgeCategory, type KnowledgeTopic } from '../api/knowledge'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import ListPagination from '../components/ListPagination.vue'
+import SmartIcon from '../components/SmartIcon.vue'
+import HelpButton from '../components/HelpButton.vue'
+import HelpModal from '../components/HelpModal.vue'
+import { convertCategoryIconFile } from '../utils/categoryIcon'
 import { readRememberedPage, rememberPage } from '../utils/pageMemory'
 import { markdownToPlainText } from '../utils/plainText'
 import { usePageRefresh } from '../composables/usePageRefresh'
@@ -21,6 +25,81 @@ const loading = ref(true)
 const errorMessage = ref('')
 const notFound = ref(false)
 let requestVersion = 0
+
+/** 仅网页端支持上传和管理分类自定义图标，安卓原生端只读展示。 */
+const isNativeAndroid = typeof navigator !== 'undefined' && navigator.userAgent.includes('KnowledgeInterviewAndroid/')
+const iconModalOpen = ref(false)
+const iconHelpOpen = ref(false)
+const iconInputRef = ref<HTMLInputElement | null>(null)
+const pendingIconDataUrl = ref<string | null>(null)
+const iconBusy = ref(false)
+const iconError = ref('')
+const previewIconUrl = computed(() => pendingIconDataUrl.value ?? category.value?.iconDataUrl ?? null)
+
+function openIconModal() {
+  if (isNativeAndroid || !category.value) return
+  pendingIconDataUrl.value = null
+  iconError.value = ''
+  iconModalOpen.value = true
+}
+
+function closeIconModal() {
+  if (iconBusy.value) return
+  iconModalOpen.value = false
+  pendingIconDataUrl.value = null
+  iconError.value = ''
+}
+
+function triggerIconPick() {
+  if (iconBusy.value) return
+  iconInputRef.value?.click()
+}
+
+async function onIconFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  iconError.value = ''
+  try {
+    pendingIconDataUrl.value = await convertCategoryIconFile(file)
+  } catch (err) {
+    pendingIconDataUrl.value = null
+    iconError.value = err instanceof Error ? err.message : '图片处理失败，请重试。'
+  }
+}
+
+async function handleSaveIcon() {
+  if (!category.value || !pendingIconDataUrl.value || iconBusy.value) return
+  iconBusy.value = true
+  iconError.value = ''
+  try {
+    const res = await saveCategoryIcon(category.value.id, pendingIconDataUrl.value)
+    category.value = { ...category.value, iconDataUrl: res.iconDataUrl }
+    pendingIconDataUrl.value = null
+    iconModalOpen.value = false
+  } catch (err) {
+    iconError.value = errorDetail(err) ?? '图标保存失败，请稍后重试。'
+  } finally {
+    iconBusy.value = false
+  }
+}
+
+async function handleResetIcon() {
+  if (!category.value || !category.value.iconDataUrl || iconBusy.value) return
+  iconBusy.value = true
+  iconError.value = ''
+  try {
+    await deleteCategoryIcon(category.value.id)
+    category.value = { ...category.value, iconDataUrl: null }
+    pendingIconDataUrl.value = null
+    iconModalOpen.value = false
+  } catch (err) {
+    iconError.value = errorDetail(err) ?? '恢复默认图标失败，请稍后重试。'
+  } finally {
+    iconBusy.value = false
+  }
+}
 
 const sortedTopics = computed(() =>
   [...topics.value].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id),
@@ -157,7 +236,19 @@ usePageRefresh(handlePageRefresh)
       <header class='category-hero'>
         <div class='hero-content'>
           <div class='hero-title-row'>
-            <span class='hero-icon' aria-hidden='true'><BookOpen :size='20' /></span>
+            <button
+              v-if='!isNativeAndroid'
+              type='button'
+              class='hero-icon hero-icon-button'
+              aria-label='管理分类图标'
+              title='管理分类图标'
+              @click='openIconModal'
+            >
+              <SmartIcon :text='category.name' :image-url='category.iconDataUrl' :size='24' neutral-fallback />
+            </button>
+            <span v-else class='hero-icon' aria-hidden='true'>
+              <SmartIcon :text='category.name' :image-url='category.iconDataUrl' :size='24' neutral-fallback />
+            </span>
             <h1>{{ category.name }}</h1>
           </div>
           <MarkdownContent v-if='category.description' class='category-description' size='compact' :source='category.description' />
@@ -200,6 +291,59 @@ usePageRefresh(handlePageRefresh)
         <ListPagination :page-num='topicPage' :pages='topicPages' :loading='loading' @change='changeTopicPage' />
       </section>
     </template>
+
+    <Teleport to='body'>
+      <div v-if='iconModalOpen && category' class='icon-modal-backdrop' role='dialog' aria-modal='true' aria-labelledby='icon-modal-title' @click.self='closeIconModal'>
+        <div class='icon-modal'>
+          <header class='icon-modal-head'>
+            <div class='icon-modal-title-wrap'>
+              <h2 id='icon-modal-title'>管理分类图标</h2>
+              <HelpButton size='sm' label='查看自定义图标说明' @click='iconHelpOpen = true' />
+            </div>
+            <button type='button' class='icon-modal-close' aria-label='关闭' :disabled='iconBusy' @click='closeIconModal'>
+              <X :size='18' />
+            </button>
+          </header>
+          <div class='icon-modal-body'>
+            <div class='icon-preview-box'>
+              <SmartIcon class='icon-preview' :text='category.name' :image-url='previewIconUrl' :size='64' neutral-fallback />
+              <span class='icon-preview-name'>{{ category.name }}</span>
+            </div>
+            <input ref='iconInputRef' type='file' accept='image/png,image/jpeg,image/webp' class='visually-hidden' @change='onIconFileChange' />
+            <p v-if='iconError' class='icon-modal-error' role='alert'>{{ iconError }}</p>
+            <div class='icon-modal-actions'>
+              <button type='button' class='icon-action-btn' :disabled='iconBusy' @click='triggerIconPick'>
+                <ImagePlus :size='16' />
+                <span>选择图片</span>
+              </button>
+              <button type='button' class='icon-action-btn is-danger' :disabled='iconBusy || !category.iconDataUrl' @click='handleResetIcon'>
+                <RotateCcw :size='16' />
+                <span>恢复默认</span>
+              </button>
+            </div>
+          </div>
+          <footer class='icon-modal-footer'>
+            <button type='button' class='icon-action-btn' :disabled='iconBusy' @click='closeIconModal'>取消</button>
+            <button type='button' class='primary-action icon-save-btn' :disabled='iconBusy || !pendingIconDataUrl' @click='handleSaveIcon'>
+              <LoaderCircle v-if='iconBusy' :size='16' class='is-spin' />
+              <span>{{ iconBusy ? '保存中…' : '保存图标' }}</span>
+            </button>
+          </footer>
+        </div>
+      </div>
+    </Teleport>
+
+    <HelpModal v-model:open='iconHelpOpen' title='自定义图标说明'>
+      <ul class='icon-help-list'>
+        <li>支持 PNG、JPEG、WebP 格式，原文件不超过 2 MB。</li>
+        <li>前端自动等比缩放到 128×128 透明画布并导出为 PNG 保存至数据库。</li>
+        <li>不支持 SVG 或外链地址；加载失败时自动回退至默认图标规则。</li>
+        <li>当前仅网页端支持上传与管理，安卓端只读展示。</li>
+      </ul>
+      <template #footer>
+        <button type='button' class='primary-action' @click='iconHelpOpen = false'>我知道了</button>
+      </template>
+    </HelpModal>
   </div>
 </template>
 
@@ -257,4 +401,30 @@ usePageRefresh(handlePageRefresh)
   .topic-card:hover, .topic-card:active, .primary-action:active { transform: none; }
   .loading-spinner { animation: none; }
 }
+.hero-icon-button { padding: 0; cursor: pointer; transition: border-color .16s, box-shadow .16s, transform .14s; overflow: hidden; }
+.hero-icon-button:hover { border-color: #60a5fa; box-shadow: 0 6px 16px rgba(37, 99, 235, .18); transform: translateY(-1px); }
+.hero-icon :deep(.smart-icon) { width: 100%; height: 100%; border-radius: 9px; }
+.icon-modal-backdrop { position: fixed; inset: 0; z-index: 1200; background: rgba(15, 23, 42, .45); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.icon-modal { width: 100%; max-width: 400px; background: #fff; border: 1px solid #dbe5f3; border-radius: 16px; box-shadow: 0 24px 56px rgba(15, 23, 42, .22); overflow: hidden; }
+.icon-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-bottom: 1px solid #e6edf7; background: #f8fafd; }
+.icon-modal-title-wrap { display: inline-flex; align-items: center; gap: 8px; }
+.icon-modal-head h2 { margin: 0; font-size: 16px; color: #0f172a; }
+.icon-modal-close { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #64748b; display: grid; place-items: center; cursor: pointer; }
+.icon-modal-close:hover:not(:disabled) { background: #e2e8f0; color: #0f172a; }
+.icon-modal-body { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.icon-preview-box { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px; border: 1px dashed #cbd5e1; border-radius: 12px; background: #f8fafd; }
+.icon-preview { width: 80px; height: 80px; border-radius: 16px; }
+.icon-preview-name { font-size: 14px; font-weight: 600; color: #1e293b; }
+.icon-modal-error { margin: 0; font-size: 13px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px 10px; }
+.icon-modal-actions { display: flex; gap: 10px; }
+.icon-action-btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: #334155; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.icon-action-btn:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
+.icon-action-btn.is-danger { color: #b91c1c; border-color: #fecaca; }
+.icon-action-btn.is-danger:hover:not(:disabled) { background: #fef2f2; }
+.icon-action-btn:disabled, .icon-save-btn:disabled { opacity: .55; cursor: not-allowed; }
+.icon-modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid #e6edf7; background: #f8fafd; }
+.icon-save-btn { display: inline-flex; align-items: center; gap: 6px; }
+.icon-help-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 13.5px; color: #334155; line-height: 1.6; }
+.is-spin { animation: spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .is-spin { animation: none; } }
 </style>

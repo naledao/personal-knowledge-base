@@ -44,11 +44,19 @@ const props = withDefaults(defineProps<{
   secondaryText?: string
   size?: number
   neutralFallback?: boolean
+  imageUrl?: string | null
 }>(), {
   secondaryText: '',
   size: 22,
   neutralFallback: false,
+  imageUrl: null,
 })
+
+const imageFailed = shallowRef(false)
+watch(() => props.imageUrl, () => {
+  imageFailed.value = false
+})
+const showCustomImage = computed(() => Boolean(props.imageUrl && !imageFailed.value))
 
 // 优先匹配真实技术 Logo；按需加载本地模块，不依赖第三方图标服务。
 const technologyRules = [
@@ -174,13 +182,29 @@ watch(() => resolved.value.logo, async (load, _previous, onCleanup) => {
 </script>
 
 <template>
-  <span class="smart-icon" :style="{ backgroundColor: palette.background, color: palette.color }" aria-hidden="true">
-    <Icon v-if="logoData" :icon="logoData" :width="size" :height="size" />
+  <span
+    class="smart-icon"
+    :class="{ 'has-custom-image': showCustomImage }"
+    :style="showCustomImage ? undefined : { backgroundColor: palette.background, color: palette.color }"
+    aria-hidden="true"
+  >
+    <img
+      v-if="showCustomImage"
+      :src="imageUrl!"
+      :width="size"
+      :height="size"
+      alt=""
+      class="custom-icon-img"
+      @error="imageFailed = true"
+    />
+    <Icon v-else-if="logoData" :icon="logoData" :width="size" :height="size" />
     <component :is="resolved.symbol ?? fallbackSymbol" v-else :size="size" :stroke-width="1.9" />
   </span>
 </template>
 
 <style scoped>
 .smart-icon { display: grid; place-items: center; flex-shrink: 0; }
+.smart-icon.has-custom-image { background: transparent; }
+.custom-icon-img { display: block; object-fit: contain; border-radius: 6px; }
 .smart-icon :deep(svg) { display: block; }
 </style>
