@@ -101,7 +101,7 @@ async function handlePageRefresh() {
   }
   const prevStatus = status.value
   const data = await getJianguoyunStatus()
-  if (testing.value || saving.value || disconnecting.value) return
+  if (testing.value || saving.value || disconnecting.value || status.value !== prevStatus) return
   mergeStatusIntoForm(prevStatus, data)
   status.value = data
   errorMessage.value = ''

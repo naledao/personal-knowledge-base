@@ -416,10 +416,11 @@ async function handlePageRefresh() {
   }
   const prevSelectedCode = selectedCode.value
   const wasCreating = isCreating.value
-  const cached = profiles.value.find((profile) => profile.profileCode === prevSelectedCode)
+  const prevProfiles = profiles.value
+  const cached = prevProfiles.find((profile) => profile.profileCode === prevSelectedCode)
   const latestList = await listStudyProfiles()
-  // 若请求在途期间发生写操作或重新加载，丢弃本次结果。
-  if (loading.value || saving.value || actingCode.value !== null || weightsResetting.value) return
+  // 若请求在途期间发生写操作、重新加载或列表对象已被替换，丢弃本次结果。
+  if (loading.value || saving.value || actingCode.value !== null || weightsResetting.value || profiles.value !== prevProfiles) return
   profiles.value = latestList
   // 新建中或用户已切换画像时，仅更新列表，不覆盖当前表单。
   if (wasCreating || isCreating.value || selectedCode.value !== prevSelectedCode) return

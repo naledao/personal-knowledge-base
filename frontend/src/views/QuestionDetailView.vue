@@ -275,11 +275,12 @@ async function loadQuestion(silent = false) {
     return
   }
 
+  const prevQuestion = question.value
   try {
     const current = await getQuestion(questionId)
     if (version !== requestVersion) return
-    // 写操作（星标/置顶）进行中时，丢弃静默刷新结果，避免覆盖最新状态。
-    if (silent && (starring.value || pinning.value)) return
+    // 写操作（星标/置顶）进行中或数据对象已被替换时，丢弃静默刷新结果，避免覆盖最新状态。
+    if (silent && (starring.value || pinning.value || question.value !== prevQuestion)) return
     question.value = current
     errorMessage.value = ''
     notFound.value = false

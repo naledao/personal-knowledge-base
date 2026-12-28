@@ -171,14 +171,19 @@ async function runSearch(silent = false) {
 
 async function handlePageRefresh() {
   if (loading.value) return
+  const hasQuery = Boolean(keyword.value || hasFacetFilter.value)
+  const silentSearch = hasQuery && !errorMessage.value && Boolean(result.value || browseResult.value)
+  // 错误/空白重试态下，辅助请求失败不向外抛错，避免误弹「已保留原内容」提示。
+  const swallowAuxError = hasQuery && !silentSearch
+  const tagsTask = getTags().then((list) => { allTags.value = list })
   const tasks: Promise<unknown>[] = [
-    getTags().then((list) => { allTags.value = list }),
+    swallowAuxError ? tagsTask.catch(() => {}) : tagsTask,
   ]
   if (activeMode.value === 'keyword') {
-    tasks.push(fetchHotKeywords(HOT_KEYWORD_LIMIT).then((list) => { suggestions.value = list }))
+    const hotTask = fetchHotKeywords(HOT_KEYWORD_LIMIT).then((list) => { suggestions.value = list })
+    tasks.push(swallowAuxError ? hotTask.catch(() => {}) : hotTask)
   }
-  if (keyword.value || hasFacetFilter.value) {
-    const silentSearch = !errorMessage.value && Boolean(result.value || browseResult.value)
+  if (hasQuery) {
     tasks.push(runSearch(silentSearch))
   }
   const results = await Promise.allSettled(tasks)
