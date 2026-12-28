@@ -1,7 +1,7 @@
 <script setup lang='ts'>
 import { Home, ChevronRight, Layers3, BookOpen, ArrowUpRight, CircleHelp, AlertCircle, ImagePlus, RotateCcw, LoaderCircle, X } from '@lucide/vue'
 import axios from 'axios'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useCachedRoute } from '../router/useCachedRoute'
 import { deleteCategoryIcon, errorDetail, getCategory, getTopics, saveCategoryIcon, type KnowledgeCategory, type KnowledgeTopic } from '../api/knowledge'
 import MarkdownContent from '../components/MarkdownContent.vue'
@@ -46,9 +46,28 @@ function openIconModal() {
 function closeIconModal() {
   if (iconBusy.value) return
   iconModalOpen.value = false
+  iconHelpOpen.value = false
   pendingIconDataUrl.value = null
   iconError.value = ''
 }
+
+function handleIconModalKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || iconHelpOpen.value || iconBusy.value) return
+  event.stopPropagation()
+  closeIconModal()
+}
+
+watch(iconModalOpen, (open) => {
+  if (open) {
+    document.addEventListener('keydown', handleIconModalKeydown)
+  } else {
+    document.removeEventListener('keydown', handleIconModalKeydown)
+  }
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', handleIconModalKeydown)
+})
 
 function triggerIconPick() {
   if (iconBusy.value) return
@@ -171,7 +190,7 @@ async function loadCategory(resetPage = false, silent = false) {
 }
 
 async function handlePageRefresh() {
-  if (loading.value) return
+  if (loading.value || iconBusy.value) return
   const silent = !errorMessage.value && !notFound.value && category.value !== null
   await loadCategory(false, silent)
 }
@@ -184,7 +203,13 @@ function changeTopicPage(page: number) {
   void loadCategory()
 }
 
-watch(() => route.params.id, () => { void loadCategory(true) }, { immediate: true })
+watch(() => route.params.id, () => {
+  iconModalOpen.value = false
+  iconHelpOpen.value = false
+  pendingIconDataUrl.value = null
+  iconError.value = ''
+  void loadCategory(true)
+}, { immediate: true })
 usePageRefresh(handlePageRefresh)
 </script>
 

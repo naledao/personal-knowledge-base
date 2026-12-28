@@ -21,8 +21,8 @@ public class KnowledgeCategoryIconApplicationService {
         this.iconRepository = iconRepository;
     }
 
-    @Transactional(readOnly = true)
     /** 查询单个分类的自定义图标 Data URL，未配置时返回 null。 */
+    @Transactional(readOnly = true)
     public String findDataUrl(long categoryId) {
         checkId(categoryId);
         return iconRepository.findByCategoryId(categoryId)
@@ -30,8 +30,8 @@ public class KnowledgeCategoryIconApplicationService {
             .orElse(null);
     }
 
-    @Transactional(readOnly = true)
     /** 批量查询多个分类的自定义图标 Data URL。 */
+    @Transactional(readOnly = true)
     public Map<Long, String> findDataUrls(List<Long> categoryIds) {
         if (categoryIds == null || categoryIds.isEmpty()) {
             return Map.of();
@@ -39,8 +39,8 @@ public class KnowledgeCategoryIconApplicationService {
         return iconRepository.findDataUrlsByCategoryIds(categoryIds);
     }
 
-    @Transactional
     /** 保存或替换分类自定义图标，要求分类存在且图片通过严格 PNG 校验。 */
+    @Transactional
     public KnowledgeCategoryIcon save(long categoryId, String rawDataUrl) {
         ensureCategoryExists(categoryId);
         String validDataUrl = KnowledgeCategoryIcon.validateDataUrl(rawDataUrl);
@@ -49,8 +49,8 @@ public class KnowledgeCategoryIconApplicationService {
             .orElseGet(() -> new KnowledgeCategoryIcon(categoryId, validDataUrl, null));
     }
 
-    @Transactional
     /** 清除分类自定义图标，恢复前端默认匹配规则。 */
+    @Transactional
     public void delete(long categoryId) {
         ensureCategoryExists(categoryId);
         iconRepository.deleteByCategoryId(categoryId);
