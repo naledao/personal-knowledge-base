@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     proxy: {
-      '/api': {
+      '^/api/': {
         target: process.env.VITE_BACKEND_TARGET || 'http://127.0.0.1:8080',
         changeOrigin: true,
       },
