@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.backend.knowledge.category.application.KnowledgeCategoryApplicationService;
+import com.example.backend.knowledge.category.application.KnowledgeCategoryIconApplicationService;
 import com.example.backend.knowledge.question.application.KnowledgeQuestionApplicationService;
 import com.example.backend.knowledge.question.application.dto.RandomQuestion;
 import com.example.backend.knowledge.topic.application.KnowledgeTopicApplicationService;
@@ -25,7 +26,7 @@ class KnowledgeRandomQuestionControllerTests {
     void setUp() {
         questionService = mock(KnowledgeQuestionApplicationService.class);
         mvc = MockMvcBuilders.standaloneSetup(new KnowledgeReadController(
-                mock(KnowledgeCategoryApplicationService.class),
+                mock(KnowledgeCategoryApplicationService.class), mock(KnowledgeCategoryIconApplicationService.class),
                 mock(KnowledgeTopicApplicationService.class), questionService)).build();
     }
 

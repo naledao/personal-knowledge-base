@@ -12,6 +12,7 @@ import com.example.backend.knowledge.topic.domain.repository.KnowledgeTopicRepos
 import java.util.List;
 import java.util.Optional;
 import com.example.backend.knowledge.category.application.KnowledgeCategoryApplicationService;
+import com.example.backend.knowledge.category.application.KnowledgeCategoryIconApplicationService;
 import com.example.backend.knowledge.read.interfaces.rest.KnowledgeReadController;
 import com.example.backend.knowledge.topic.application.KnowledgeTopicApplicationService;
 import java.nio.charset.StandardCharsets;
@@ -102,7 +103,7 @@ class KnowledgeEntryMetadataTests {
         KnowledgeCategoryApplicationService catSvc = mock(KnowledgeCategoryApplicationService.class);
         KnowledgeTopicApplicationService topSvc = mock(KnowledgeTopicApplicationService.class);
         KnowledgeQuestionApplicationService qSvc = mock(KnowledgeQuestionApplicationService.class);
-        KnowledgeReadController controller = new KnowledgeReadController(catSvc, topSvc, qSvc);
+        KnowledgeReadController controller = new KnowledgeReadController(catSvc, mock(KnowledgeCategoryIconApplicationService.class), topSvc, qSvc);
         KnowledgeQuestion expected = new KnowledgeQuestion(5L, 1L, "测试", null, "note", null, null, true, false, List.of(), 0, null, null);
         when(qSvc.toggleStar(5L, null)).thenReturn(expected);
         when(qSvc.toggleStar(5L, true)).thenReturn(expected);

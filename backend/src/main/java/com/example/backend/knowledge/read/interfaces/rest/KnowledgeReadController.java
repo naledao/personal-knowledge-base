@@ -1,6 +1,7 @@
 package com.example.backend.knowledge.read.interfaces.rest;
 
 import com.example.backend.knowledge.category.application.KnowledgeCategoryApplicationService;
+import com.example.backend.knowledge.category.application.KnowledgeCategoryIconApplicationService;
 import com.example.backend.knowledge.category.domain.model.KnowledgeCategory;
 import com.example.backend.knowledge.question.application.KnowledgeQuestionApplicationService;
 import com.example.backend.knowledge.question.application.dto.QuestionNeighbors;
@@ -14,6 +15,9 @@ import com.example.backend.knowledge.topic.domain.model.KnowledgeTopic;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -33,31 +37,50 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api")
 public class KnowledgeReadController {
     private final KnowledgeCategoryApplicationService categories;
+    private final KnowledgeCategoryIconApplicationService categoryIcons;
     private final KnowledgeTopicApplicationService topics;
     private final KnowledgeQuestionApplicationService questions;
 
     public KnowledgeReadController(KnowledgeCategoryApplicationService categories,
+                                   KnowledgeCategoryIconApplicationService categoryIcons,
                                    KnowledgeTopicApplicationService topics,
                                    KnowledgeQuestionApplicationService questions) {
         this.categories = categories;
+        this.categoryIcons = categoryIcons;
         this.topics = topics;
         this.questions = questions;
+    }
+
+    /** 分类 REST 响应：附加可空的自定义图标 Data URL，避免污染领域模型与 MCP 返回体。 */
+    public record CategoryResponse(Long id, String name, String description, int sortOrder,
+                                   LocalDateTime createdAt, LocalDateTime updatedAt, String iconDataUrl) {
+        public static CategoryResponse from(KnowledgeCategory category, String iconDataUrl) {
+            return new CategoryResponse(category.id(), category.name(), category.description(),
+                category.sortOrder(), category.createdAt(), category.updatedAt(), iconDataUrl);
+        }
     }
 
     public record StarRequest(Boolean starred) { }
     public record PinRequest(Boolean pinned) { }
 
-    /** 分类列表：默认第一页6条，最多6条。 */
+    /** 分类列表：默认第一页6条，最多6条，并批量附带自定义图标。 */
     @GetMapping("/categories")
-    public PagedResult<KnowledgeCategory> listCategories(@RequestParam(required = false) Integer pageNum,
-                                                          @RequestParam(required = false) Integer pageSize) {
-        return categories.list(PageRequest.of(pageNum, pageSize));
+    public PagedResult<CategoryResponse> listCategories(@RequestParam(required = false) Integer pageNum,
+                                                        @RequestParam(required = false) Integer pageSize) {
+        PagedResult<KnowledgeCategory> page = categories.list(PageRequest.of(pageNum, pageSize));
+        List<Long> ids = page.items().stream().map(KnowledgeCategory::id).toList();
+        Map<Long, String> icons = categoryIcons.findDataUrls(ids);
+        List<CategoryResponse> items = page.items().stream()
+            .map(category -> CategoryResponse.from(category, icons.get(category.id())))
+            .toList();
+        return new PagedResult<>(page.pageNum(), page.pageSize(), page.total(), page.pages(), page.hasNext(), items);
     }
 
-    /** 分类详情不再依赖全量列表定位。 */
+    /** 分类详情：附带可空的自定义图标 Data URL。 */
     @GetMapping("/categories/{id}")
-    public KnowledgeCategory getCategory(@PathVariable long id) {
-        return categories.get(id);
+    public CategoryResponse getCategory(@PathVariable long id) {
+        KnowledgeCategory category = categories.get(id);
+        return CategoryResponse.from(category, categoryIcons.findDataUrl(id));
     }
 
     /** 可按分类筛选专题，保持分页与筛选同时在数据库执行。 */

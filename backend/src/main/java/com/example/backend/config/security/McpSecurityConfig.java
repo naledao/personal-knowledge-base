@@ -32,6 +32,8 @@ public class McpSecurityConfig {
                         // 兼容旧客户端，避免已移除的接口触发清除 API Key。
                         .requestMatchers("/api/mcp-setup", "/api/mcp-setup/**").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.GET, "/api/categories", "/api/categories/**", "/api/topics", "/api/topics/**", "/api/questions", "/api/questions/**", "/api/tags", "/api/search", "/api/search/hot-keywords").hasRole("MCP_AGENT")
+                        .requestMatchers(HttpMethod.PUT, "/api/categories/*/icon").hasRole("MCP_AGENT")
+                        .requestMatchers(HttpMethod.DELETE, "/api/categories/*/icon").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.POST, "/api/search/import-history").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.GET, "/api/search/import-history/status").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.PATCH, "/api/questions/*/star", "/api/questions/*/pin", "/api/knowledge/questions/*/star", "/api/knowledge/questions/*/pin").hasRole("MCP_AGENT")

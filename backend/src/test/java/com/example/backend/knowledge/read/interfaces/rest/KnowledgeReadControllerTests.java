@@ -1,6 +1,7 @@
 package com.example.backend.knowledge.read.interfaces.rest;
 
 import com.example.backend.knowledge.category.application.KnowledgeCategoryApplicationService;
+import com.example.backend.knowledge.category.application.KnowledgeCategoryIconApplicationService;
 import com.example.backend.knowledge.category.domain.model.KnowledgeCategory;
 import com.example.backend.knowledge.question.application.KnowledgeQuestionApplicationService;
 import com.example.backend.knowledge.question.application.dto.QuestionNeighbors;
@@ -33,7 +34,7 @@ class KnowledgeReadControllerTests {
         topicService = mock(KnowledgeTopicApplicationService.class);
         questionService = mock(KnowledgeQuestionApplicationService.class);
         mvc = MockMvcBuilders.standaloneSetup(
-                new KnowledgeReadController(categoryService, topicService, questionService)).build();
+                new KnowledgeReadController(categoryService, mock(KnowledgeCategoryIconApplicationService.class), topicService, questionService)).build();
     }
 
     @Test
