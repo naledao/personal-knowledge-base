@@ -47,6 +47,7 @@ const errorMessage = ref('')
 const successMessage = ref('')
 
 let statusCheckVersion = 0
+let skipNextActivated = false
 
 const hasRedirectTarget = computed(() => {
   const target = route.query.redirect
@@ -81,6 +82,8 @@ function formatDateTime(iso: string | null | undefined): string {
 
 async function syncAuthStatus(options?: { keepMessages?: boolean }) {
   const version = ++statusCheckVersion
+  submitting.value = false
+  confirmClear.value = false
   const storedKey = getApiKey().trim()
 
   if (!options?.keepMessages) {
@@ -92,7 +95,6 @@ async function syncAuthStatus(options?: { keepMessages?: boolean }) {
     savedKeyPreview.value = ''
     verifiedAt.value = null
     editingKey.value = false
-    confirmClear.value = false
     authState.value = 'unauthenticated'
     return
   }
@@ -126,13 +128,15 @@ async function syncAuthStatus(options?: { keepMessages?: boolean }) {
 async function submitKey() {
   const key = apiKey.value.trim()
   if (!key || submitting.value) return
-  statusCheckVersion++
+  const version = ++statusCheckVersion
   submitting.value = true
+  confirmClear.value = false
   errorMessage.value = ''
   successMessage.value = ''
   const isReplacing = authState.value === 'authenticated'
   try {
     await verifyApiKey(key)
+    if (version !== statusCheckVersion) return
     saveApiKey(key)
     apiKey.value = ''
     showKey.value = false
@@ -147,6 +151,7 @@ async function submitKey() {
     }
     successMessage.value = isReplacing ? '新访问密钥认证成功，已更新保存。' : '认证成功，访问密钥已保存到本机。'
   } catch (error) {
+    if (version !== statusCheckVersion) return
     if (axios.isAxiosError(error)) {
       errorMessage.value = error.response?.status === 401 || error.response?.status === 403
         ? '密钥无效，请检查后重试。'
@@ -155,11 +160,14 @@ async function submitKey() {
       errorMessage.value = '操作失败，请稍后重试。'
     }
   } finally {
-    submitting.value = false
+    if (version === statusCheckVersion) {
+      submitting.value = false
+    }
   }
 }
 
 function toggleEditKey() {
+  if (submitting.value) return
   editingKey.value = !editingKey.value
   confirmClear.value = false
   errorMessage.value = ''
@@ -169,6 +177,7 @@ function toggleEditKey() {
 
 function handleClearKey() {
   statusCheckVersion++
+  submitting.value = false
   clearApiKey()
   savedKeyPreview.value = ''
   verifiedAt.value = null
@@ -186,10 +195,15 @@ function goToTarget() {
 }
 
 onMounted(() => {
+  skipNextActivated = true
   void syncAuthStatus()
 })
 
 onActivated(() => {
+  if (skipNextActivated) {
+    skipNextActivated = false
+    return
+  }
   void syncAuthStatus()
 })
 </script>
@@ -248,11 +262,11 @@ onActivated(() => {
               <span>{{ hasRedirectTarget ? '继续前往原页面' : '进入知识库' }}</span>
               <ArrowRight :size="16" aria-hidden="true" />
             </button>
-            <button type="button" class="secondary-btn" @click="toggleEditKey">
+            <button type="button" class="secondary-btn" :disabled="submitting" @click="toggleEditKey">
               <KeyRound :size="15" aria-hidden="true" />
               <span>{{ editingKey ? '取消更换' : '更换密钥' }}</span>
             </button>
-            <button type="button" class="ghost-btn" @click="syncAuthStatus()">
+            <button type="button" class="ghost-btn" :disabled="submitting" @click="syncAuthStatus()">
               <RefreshCw :size="15" aria-hidden="true" />
               <span>重新校验</span>
             </button>
@@ -260,17 +274,12 @@ onActivated(() => {
               v-if="!confirmClear"
               type="button"
               class="danger-ghost-btn"
+              :disabled="submitting"
               @click="confirmClear = true"
             >
               <Trash2 :size="15" aria-hidden="true" />
               <span>清除密钥</span>
             </button>
-          </div>
-
-          <div v-if="confirmClear" class="confirm-box">
-            <span>确认清除本机保存的访问密钥？</span>
-            <button type="button" class="danger-btn" @click="handleClearKey">确认清除</button>
-            <button type="button" class="ghost-btn" @click="confirmClear = false">取消</button>
           </div>
         </div>
 
@@ -280,15 +289,27 @@ onActivated(() => {
             <strong class="summary-value mono">{{ savedKeyPreview }}</strong>
           </div>
           <div class="action-bar">
-            <button type="button" class="secondary-btn" @click="syncAuthStatus()">
+            <button type="button" class="secondary-btn" :disabled="submitting" @click="syncAuthStatus()">
               <RefreshCw :size="15" aria-hidden="true" />
               <span>重新校验</span>
             </button>
-            <button type="button" class="danger-ghost-btn" @click="handleClearKey">
+            <button
+              v-if="!confirmClear"
+              type="button"
+              class="danger-ghost-btn"
+              :disabled="submitting"
+              @click="confirmClear = true"
+            >
               <Trash2 :size="15" aria-hidden="true" />
               <span>清除密钥</span>
             </button>
           </div>
+        </div>
+
+        <div v-if="confirmClear && (authState === 'authenticated' || authState === 'verify-error')" class="confirm-box">
+          <span>确认清除本机保存的访问密钥？</span>
+          <button type="button" class="danger-btn" :disabled="submitting" @click="handleClearKey">确认清除</button>
+          <button type="button" class="ghost-btn" :disabled="submitting" @click="confirmClear = false">取消</button>
         </div>
 
         <form v-if="showForm" class="key-form" @submit.prevent="submitKey">
@@ -369,15 +390,16 @@ h1 { font-size: 21px; margin: 0; color: #0f172a; }
 .action-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .primary-btn, .secondary-btn, .ghost-btn, .danger-ghost-btn, .danger-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 8px 13px; border-radius: 10px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background .18s, border-color .18s, box-shadow .18s; }
 .primary-btn { border: none; background: #2563eb; color: #fff; }
-.primary-btn:hover { background: #1d4ed8; box-shadow: 0 6px 16px rgba(37, 99, 235, .22); }
+.primary-btn:not(:disabled):hover { background: #1d4ed8; box-shadow: 0 6px 16px rgba(37, 99, 235, .22); }
 .secondary-btn { border: 1px solid #cbd5e1; background: #fff; color: #1e293b; }
-.secondary-btn:hover { border-color: #2563eb; color: #1d4ed8; background: #f8fbff; }
+.secondary-btn:not(:disabled):hover { border-color: #2563eb; color: #1d4ed8; background: #f8fbff; }
 .ghost-btn { border: 1px solid #dbe5f3; background: #f8fafd; color: #334155; font-weight: 500; }
-.ghost-btn:hover { background: #eef4ff; color: #1d4ed8; }
+.ghost-btn:not(:disabled):hover { background: #eef4ff; color: #1d4ed8; }
 .danger-ghost-btn { border: 1px solid #fecaca; background: #fff; color: #b91c1c; }
-.danger-ghost-btn:hover { background: #fef2f2; }
+.danger-ghost-btn:not(:disabled):hover { background: #fef2f2; }
 .danger-btn { border: none; background: #dc2626; color: #fff; min-height: 32px; padding: 5px 12px; font-size: 13px; }
-.danger-btn:hover { background: #b91c1c; }
+.danger-btn:not(:disabled):hover { background: #b91c1c; }
+.primary-btn:disabled, .secondary-btn:disabled, .ghost-btn:disabled, .danger-ghost-btn:disabled, .danger-btn:disabled { opacity: 0.58; cursor: not-allowed; }
 .confirm-box { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; font-size: 13px; color: #991b1b; }
 .key-form { display: flex; flex-direction: column; }
 .key-description { color: #475569; font-size: 14px; line-height: 1.65; margin: 0 0 14px; }
