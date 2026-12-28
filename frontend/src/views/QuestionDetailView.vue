@@ -38,6 +38,7 @@ import { isHtmlAnswer } from '../utils/answerFormat'
 import { formatPromptPreview } from '../utils/questionPrompt'
 import { useRandomQuestion } from '../composables/useRandomQuestion'
 import { entryStemOffset } from '../utils/entryStem'
+import { usePageRefresh } from '../composables/usePageRefresh'
 
 /** 条目详情通过主键获取完整正文与元数据，支持星标、置顶、复制、自测遮罩与长文目录大纲（TOC）。 */
 const route = useCachedRoute()
@@ -247,22 +248,28 @@ async function loadContext(current: KnowledgeQuestion, version: number) {
   }
 }
 
-async function loadQuestion() {
+async function loadQuestion(silent = false) {
   const version = ++requestVersion
-  question.value = null
-  topic.value = null
-  category.value = null
-  neighbors.value = { previous: null, next: null }
-  tocHeadings.value = []
-  mobileTocOpen.value = false
-  activeHeadingId.value = ''
-  loading.value = true
-  errorMessage.value = ''
-  notFound.value = false
-  showAnswer.value = true
+  if (!silent) {
+    question.value = null
+    topic.value = null
+    category.value = null
+    neighbors.value = { previous: null, next: null }
+    tocHeadings.value = []
+    mobileTocOpen.value = false
+    activeHeadingId.value = ''
+    loading.value = true
+    errorMessage.value = ''
+    notFound.value = false
+    showAnswer.value = true
+  }
 
   const questionId = parseQuestionId(route.params.id)
   if (questionId === null) {
+    question.value = null
+    topic.value = null
+    category.value = null
+    neighbors.value = { previous: null, next: null }
     notFound.value = true
     loading.value = false
     return
@@ -271,18 +278,40 @@ async function loadQuestion() {
   try {
     const current = await getQuestion(questionId)
     if (version !== requestVersion) return
-    // 正文优先显示，关联信息在后台补齐，不阻塞阅读。
+    // 写操作（星标/置顶）进行中时，丢弃静默刷新结果，避免覆盖最新状态。
+    if (silent && (starring.value || pinning.value)) return
     question.value = current
-    void loadContext(current, version)
+    errorMessage.value = ''
+    notFound.value = false
+    if (silent) {
+      await loadContext(current, version)
+      await nextTick()
+      if (version === requestVersion) {
+        extractMarkdownHeadings()
+        syncReadingMetrics()
+      }
+    } else {
+      // 正文优先显示，关联信息在后台补齐，不阻塞阅读。
+      void loadContext(current, version)
+    }
   } catch (error) {
     if (version !== requestVersion) return
-    if (axios.isAxiosError(error) && error.response?.status === 404) notFound.value = true
-    else {
-      errorMessage.value = '条目数据加载失败，请检查网络连接后重试。'
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      question.value = null
+      topic.value = null
+      category.value = null
+      neighbors.value = { previous: null, next: null }
+      tocHeadings.value = []
+      mobileTocOpen.value = false
+      errorMessage.value = ''
+      notFound.value = true
+    } else {
       console.error('条目详情加载失败', error)
+      if (silent) throw error
+      errorMessage.value = '条目数据加载失败，请检查网络连接后重试。'
     }
   } finally {
-    if (version === requestVersion) {
+    if (!silent && version === requestVersion) {
       loading.value = false
       await nextTick()
       if (version !== requestVersion) return
@@ -292,7 +321,14 @@ async function loadQuestion() {
   }
 }
 
+async function handlePageRefresh() {
+  if (loading.value || starring.value || pinning.value) return
+  const silent = !errorMessage.value && !notFound.value && question.value !== null
+  await loadQuestion(silent)
+}
+
 watch(() => route.params.id, () => { void loadQuestion() }, { immediate: true })
+usePageRefresh(handlePageRefresh)
 watch(answerText, async () => {
   await nextTick()
   extractMarkdownHeadings()
@@ -380,7 +416,7 @@ onUnmounted(() => {
       <div class="state-icon is-error" aria-hidden="true"><AlertCircle :size="34" /></div>
       <h1>加载失败</h1>
       <p>{{ errorMessage }}</p>
-      <button type="button" class="primary-link" @click="loadQuestion">重新加载</button>
+      <button type="button" class="primary-link" @click="loadQuestion()">重新加载</button>
     </section>
 
     <template v-else-if="question">

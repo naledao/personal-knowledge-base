@@ -17,6 +17,7 @@ import MarkdownContent from '../components/MarkdownContent.vue'
 import ListPagination from '../components/ListPagination.vue'
 import { readRememberedPage, rememberPage } from '../utils/pageMemory'
 import { formatPromptPreview } from '../utils/questionPrompt'
+import { usePageRefresh } from '../composables/usePageRefresh'
 
 /** 专题详情按 ID 查询，条目列表通过数据库分页获取，置顶条目排在最前。 */
 const route = useCachedRoute()
@@ -45,17 +46,22 @@ function topicPageKey(id: number): string {
   return `topic:${id}`
 }
 
-async function loadTopic(resetPage = false) {
+async function loadTopic(resetPage = false, silent = false) {
   const version = ++requestVersion
   const topicId = parseTopicId(route.params.id)
   if (resetPage) questionPage.value = topicId === null ? 1 : readRememberedPage(topicPageKey(topicId))
-  topic.value = null
-  category.value = null
-  questions.value = []
-  loading.value = true
-  errorMessage.value = ''
-  notFound.value = false
+  if (!silent) {
+    topic.value = null
+    category.value = null
+    questions.value = []
+    loading.value = true
+    errorMessage.value = ''
+    notFound.value = false
+  }
   if (topicId === null) {
+    topic.value = null
+    category.value = null
+    questions.value = []
     notFound.value = true
     loading.value = false
     return
@@ -72,23 +78,37 @@ async function loadTopic(resetPage = false) {
     category.value = currentCategory
     questionPages.value = result.pages
     questionTotal.value = result.total
+    errorMessage.value = ''
+    notFound.value = false
     if (questionPage.value > Math.max(1, result.pages)) {
       questionPage.value = Math.max(1, result.pages)
       rememberPage(topicPageKey(topicId), Math.max(1, result.pages))
-      void loadTopic()
+      await loadTopic(false, silent)
       return
     }
     questions.value = result.items
   } catch (error) {
     if (version !== requestVersion) return
-    if (axios.isAxiosError(error) && error.response?.status === 404) notFound.value = true
-    else {
-      errorMessage.value = '专题数据加载失败，请检查网络连接后重试。'
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      topic.value = null
+      category.value = null
+      questions.value = []
+      errorMessage.value = ''
+      notFound.value = true
+    } else {
       console.error('专题详情加载失败', error)
+      if (silent) throw error
+      errorMessage.value = '专题数据加载失败，请检查网络连接后重试。'
     }
   } finally {
-    if (version === requestVersion) loading.value = false
+    if (!silent && version === requestVersion) loading.value = false
   }
+}
+
+async function handlePageRefresh() {
+  if (loading.value) return
+  const silent = !errorMessage.value && !notFound.value && topic.value !== null
+  await loadTopic(false, silent)
 }
 
 function changeQuestionPage(page: number) {
@@ -100,6 +120,7 @@ function changeQuestionPage(page: number) {
 }
 
 watch(() => route.params.id, () => { void loadTopic(true) }, { immediate: true })
+usePageRefresh(handlePageRefresh)
 </script>
 
 <template>

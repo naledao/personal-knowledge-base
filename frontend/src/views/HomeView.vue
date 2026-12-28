@@ -25,6 +25,7 @@ import ListPagination from '../components/ListPagination.vue'
 import { ArrowRight, ArrowUpRight, CircleHelp, Clock3, Layers3, RotateCcw, Search, Shuffle, Sparkles, Star, Tag, X } from '@lucide/vue'
 import SmartIcon from '../components/SmartIcon.vue'
 import { useRandomQuestion } from '../composables/useRandomQuestion'
+import { usePageRefresh } from '../composables/usePageRefresh'
 
 const router = useRouter()
 const { loading: randomLoading, errorMessage: randomError, goRandom } = useRandomQuestion()
@@ -53,10 +54,12 @@ const recentItems = ref<KnowledgeQuestion[]>([])
 const starredEntries = ref<KnowledgeQuestion[]>([])
 const hotTags = ref<KnowledgeTag[]>([])
 
-async function loadCategories(page = categoryPage.value) {
+async function loadCategories(page = categoryPage.value, silent = false) {
   const reqId = ++categoryRequestSeq
-  categoryLoading.value = true
-  categoryError.value = ''
+  if (!silent) {
+    categoryLoading.value = true
+    categoryError.value = ''
+  }
   try {
     const categoryData = await getCategories(page)
     if (reqId !== categoryRequestSeq) return
@@ -65,58 +68,87 @@ async function loadCategories(page = categoryPage.value) {
     if (page > safeMaxPage) {
       categoryPage.value = safeMaxPage
       rememberPage('home:categories', safeMaxPage)
-      void loadCategories(safeMaxPage)
+      await loadCategories(safeMaxPage, silent)
       return
     }
     categories.value = [...categoryData.items]
       .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
       .map((category) => ({ ...category, description: markdownToPlainText(category.description) }))
+    categoryError.value = ''
   } catch (cause) {
     if (reqId !== categoryRequestSeq) return
+    console.error('知识领域加载失败', cause)
+    if (silent) throw cause
     categories.value = []
     categoryError.value = '加载失败，请重试'
-    console.error('知识领域加载失败', cause)
   } finally {
-    if (reqId === categoryRequestSeq) {
+    if (!silent && reqId === categoryRequestSeq) {
       categoryLoading.value = false
     }
   }
 }
 
-async function loadEsCount() {
+async function loadEsCount(silent = false) {
   try {
     const progress = await getHistoryImportProgress()
     esCount.value = progress.esDocumentCount ?? null
     esCountVisible.value = progress.enabled
   } catch (cause) {
+    console.error('ES 题数加载失败', cause)
+    if (silent) throw cause
     esCount.value = null
     esCountVisible.value = true
-    console.error('ES 题数加载失败', cause)
   }
 }
 
-async function loadOverview() {
-  overviewLoading.value = true
-  recentError.value = ''
+async function loadOverview(silent = false) {
+  if (!silent) {
+    overviewLoading.value = true
+    recentError.value = ''
+  }
   try {
     const [recentData, starredData, tagData] = await Promise.all([
       getQuestions(undefined, 1, { sort: 'recent' }),
       getQuestions(undefined, 1, { starred: true }).catch(() => null),
-      getTags().catch(() => [] as KnowledgeTag[]),
+      getTags().catch(() => null),
     ])
     recentItems.value = recentData.items.slice(0, 5)
     questionTotal.value = recentData.total
-    starredEntries.value = starredData?.items ?? []
-    hotTags.value = tagData.filter((item) => item.entryCount > 0).slice(0, 16)
+    if (starredData !== null || !silent) {
+      starredEntries.value = starredData?.items ?? []
+    }
+    if (tagData !== null || !silent) {
+      hotTags.value = (tagData ?? []).filter((item) => item.entryCount > 0).slice(0, 16)
+    }
+    recentError.value = ''
   } catch (cause) {
+    console.error('首页概览加载失败', cause)
+    if (silent) throw cause
     recentItems.value = []
     questionTotal.value = null
     starredEntries.value = []
     hotTags.value = []
     recentError.value = '加载失败，请重试'
-    console.error('首页概览加载失败', cause)
   } finally {
-    overviewLoading.value = false
+    if (!silent) {
+      overviewLoading.value = false
+    }
+  }
+}
+
+async function handlePageRefresh() {
+  if (categoryLoading.value || overviewLoading.value) return
+  const silentCategories = !categoryError.value && categories.value.length > 0
+  const silentOverview = !recentError.value && recentItems.value.length > 0
+  const silentEs = esCount.value !== null || esCountVisible.value
+  const results = await Promise.allSettled([
+    loadCategories(categoryPage.value, silentCategories),
+    loadOverview(silentOverview),
+    loadEsCount(silentEs),
+  ])
+  const firstRejected = results.find((item) => item.status === 'rejected')
+  if (firstRejected && firstRejected.status === 'rejected') {
+    throw firstRejected.reason
   }
 }
 
@@ -185,6 +217,8 @@ function handleKeydown(event: KeyboardEvent) {
     closeRandomHelp()
   }
 }
+
+usePageRefresh(handlePageRefresh)
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)

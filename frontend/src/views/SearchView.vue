@@ -8,6 +8,7 @@ import SearchModeSelect from '../components/SearchModeSelect.vue'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
 import { formatPromptPreview } from '../utils/questionPrompt'
+import { usePageRefresh } from '../composables/usePageRefresh'
 import {
   ENTRY_TYPE_META,
   errorDetail,
@@ -96,7 +97,7 @@ const queryContext = computed(() => JSON.stringify([
 const loadedContext = ref<string | null>(null)
 let controller: AbortController | null = null
 
-async function runSearch() {
+async function runSearch(silent = false) {
   controller?.abort()
   if (!keyword.value && !hasFacetFilter.value) {
     controller = null
@@ -110,11 +111,12 @@ async function runSearch() {
   const context = queryContext.value
   const current = new AbortController()
   controller = current
-  loading.value = true
-  errorMessage.value = ''
+  if (!silent) {
+    loading.value = true
+    errorMessage.value = ''
+  }
   try {
     if (keyword.value) {
-      browseResult.value = null
       const data = await searchKnowledge(
         {
           q: keyword.value,
@@ -129,11 +131,12 @@ async function runSearch() {
         current.signal,
       )
       if (current.signal.aborted) return
+      browseResult.value = null
       result.value = data
+      errorMessage.value = ''
       loadedContext.value = context
       if (data.page !== page.value) void updateQuery({ page: data.page }, true)
     } else {
-      result.value = null
       const data = await getQuestions(
         undefined,
         page.value,
@@ -145,21 +148,43 @@ async function runSearch() {
         current.signal,
       )
       if (current.signal.aborted) return
+      result.value = null
       browseResult.value = data
+      errorMessage.value = ''
       loadedContext.value = context
     }
   } catch (error) {
     if (current.signal.aborted) return
+    console.error('搜索失败', error)
+    if (silent) throw error
     result.value = null
     browseResult.value = null
     loadedContext.value = null
     errorMessage.value = errorDetail(error) ?? '搜索服务暂时不可用，请检查网络连接后重试。'
-    console.error('搜索失败', error)
   } finally {
     if (controller === current) {
-      loading.value = false
+      if (!silent) loading.value = false
       controller = null
     }
+  }
+}
+
+async function handlePageRefresh() {
+  if (loading.value) return
+  const tasks: Promise<unknown>[] = [
+    getTags().then((list) => { allTags.value = list }),
+  ]
+  if (activeMode.value === 'keyword') {
+    tasks.push(fetchHotKeywords(HOT_KEYWORD_LIMIT).then((list) => { suggestions.value = list }))
+  }
+  if (keyword.value || hasFacetFilter.value) {
+    const silentSearch = !errorMessage.value && Boolean(result.value || browseResult.value)
+    tasks.push(runSearch(silentSearch))
+  }
+  const results = await Promise.allSettled(tasks)
+  const firstRejected = results.find((item) => item.status === 'rejected')
+  if (firstRejected && firstRejected.status === 'rejected') {
+    throw firstRejected.reason
   }
 }
 
@@ -311,8 +336,9 @@ watch(activeMode, (mode) => {
   if (mode === 'keyword') void fetchHotKeywords(HOT_KEYWORD_LIMIT).then((list) => { suggestions.value = list }).catch(() => {})
 }, { immediate: true })
 
-onMounted(() => {
+usePageRefresh(handlePageRefresh)
 
+onMounted(() => {
   void getTags().then((list) => { allTags.value = list }).catch(() => {})
 })
 
@@ -403,7 +429,7 @@ onBeforeUnmount(() => controller?.abort())
         <div class="state-icon is-error" aria-hidden="true"><AlertCircle :size="32" /></div>
         <h2>查询失败</h2>
         <p>{{ errorMessage }}</p>
-        <button type="button" class="retry-button" @click="runSearch">重试</button>
+        <button type="button" class="retry-button" @click="runSearch()">重试</button>
       </div>
 
       <template v-else-if="keyword && result">

@@ -8,6 +8,7 @@ import MarkdownContent from '../components/MarkdownContent.vue'
 import ListPagination from '../components/ListPagination.vue'
 import { readRememberedPage, rememberPage } from '../utils/pageMemory'
 import { markdownToPlainText } from '../utils/plainText'
+import { usePageRefresh } from '../composables/usePageRefresh'
 
 /** 分类详情页通过 ID 查询分类信息，并按页加载所属主题。 */
 const route = useCachedRoute()
@@ -37,16 +38,20 @@ function categoryPageKey(id: number): string {
 }
 
 /** 路由变更重置页码；翻页时只加载目标页，旧请求结果不覆盖新页面。 */
-async function loadCategory(resetPage = false) {
+async function loadCategory(resetPage = false, silent = false) {
   const version = ++requestVersion
   const categoryId = parseCategoryId(route.params.id)
   if (resetPage) topicPage.value = categoryId === null ? 1 : readRememberedPage(categoryPageKey(categoryId))
-  category.value = null
-  topics.value = []
-  loading.value = true
-  errorMessage.value = ''
-  notFound.value = false
+  if (!silent) {
+    category.value = null
+    topics.value = []
+    loading.value = true
+    errorMessage.value = ''
+    notFound.value = false
+  }
   if (categoryId === null) {
+    category.value = null
+    topics.value = []
     notFound.value = true
     loading.value = false
     return
@@ -60,23 +65,36 @@ async function loadCategory(resetPage = false) {
     category.value = currentCategory
     topicPages.value = result.pages
     topicTotal.value = result.total
+    errorMessage.value = ''
+    notFound.value = false
     if (topicPage.value > Math.max(1, result.pages)) {
       topicPage.value = Math.max(1, result.pages)
       rememberPage(categoryPageKey(categoryId), Math.max(1, result.pages))
-      void loadCategory()
+      await loadCategory(false, silent)
       return
     }
     topics.value = result.items
   } catch (error) {
     if (version !== requestVersion) return
-    if (axios.isAxiosError(error) && error.response?.status === 404) notFound.value = true
-    else {
-      errorMessage.value = '分类数据加载失败，请检查网络连接后重试。'
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      category.value = null
+      topics.value = []
+      errorMessage.value = ''
+      notFound.value = true
+    } else {
       console.error('分类详情加载失败', error)
+      if (silent) throw error
+      errorMessage.value = '分类数据加载失败，请检查网络连接后重试。'
     }
   } finally {
-    if (version === requestVersion) loading.value = false
+    if (!silent && version === requestVersion) loading.value = false
   }
+}
+
+async function handlePageRefresh() {
+  if (loading.value) return
+  const silent = !errorMessage.value && !notFound.value && category.value !== null
+  await loadCategory(false, silent)
 }
 
 function changeTopicPage(page: number) {
@@ -88,6 +106,7 @@ function changeTopicPage(page: number) {
 }
 
 watch(() => route.params.id, () => { void loadCategory(true) }, { immediate: true })
+usePageRefresh(handlePageRefresh)
 </script>
 
 <template>

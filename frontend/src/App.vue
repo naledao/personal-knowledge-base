@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useActivePageRefresh, type PageRefreshHandler } from './composables/usePageRefresh'
 import { RouterLink, RouterView, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { routeNavigationDirection } from './router'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS_WITH_ICONS } from './utils/searchModeMemory'
@@ -24,14 +25,61 @@ const searchModeModel = computed<SearchMode>({
 const isNativeAndroid = navigator.userAgent.includes('KnowledgeInterviewAndroid/')
 const routeTransitionName = computed(() => (routeNavigationDirection.value === 'back' ? 'route-back' : 'route-forward'))
 
-const pageRefreshing = ref(false)
+const activeRefreshHandler = useActivePageRefresh()
+const refreshingHandler = shallowRef<PageRefreshHandler | null>(null)
+const reloadPending = ref(false)
+const refreshErrorMessage = ref('')
+let refreshToastTimer: number | null = null
 
-/** 移动端 WebView 没有浏览器刷新入口，点击按钮直接重新加载当前页面。 */
-function refreshPage() {
+const pageRefreshing = computed(() => reloadPending.value || (activeRefreshHandler.value !== null && refreshingHandler.value === activeRefreshHandler.value))
+
+function clearRefreshToast() {
+  refreshErrorMessage.value = ''
+  if (refreshToastTimer !== null) {
+    window.clearTimeout(refreshToastTimer)
+    refreshToastTimer = null
+  }
+}
+
+function showRefreshErrorToast() {
+  clearRefreshToast()
+  refreshErrorMessage.value = '刷新失败，已保留原内容'
+  refreshToastTimer = window.setTimeout(() => {
+    refreshErrorMessage.value = ''
+    refreshToastTimer = null
+  }, 3000)
+}
+
+/** 优先调用当前页面登记的静默刷新方法；尚未接入的页面暂时兜底整页重载。 */
+async function refreshPage() {
   if (pageRefreshing.value) return
-  pageRefreshing.value = true
   closeMenu()
-  window.location.reload()
+  const handler = activeRefreshHandler.value
+  if (!handler) {
+    reloadPending.value = true
+    window.location.reload()
+    return
+  }
+  refreshingHandler.value = handler
+  clearRefreshToast()
+  const startedAt = Date.now()
+  let failed = false
+  try {
+    await handler()
+  } catch {
+    failed = true
+  } finally {
+    const remain = Math.max(0, 400 - (Date.now() - startedAt))
+    if (remain > 0) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, remain))
+    }
+    if (refreshingHandler.value === handler) {
+      refreshingHandler.value = null
+    }
+  }
+  if (failed && activeRefreshHandler.value === handler) {
+    showRefreshErrorToast()
+  }
 }
 
 /** 分类、主题及问题详情统一归属于知识探索导航。 */
@@ -71,6 +119,7 @@ function handleResize() {
 /** 路由跳转后关闭菜单，避免覆盖新页面。 */
 watch(() => route.fullPath, () => {
   closeMenu()
+  clearRefreshToast()
   if (route.name === 'search') {
     searchKeyword.value = typeof route.query.q === 'string' ? route.query.q : ''
   }
@@ -83,6 +132,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('resize', handleResize)
+  clearRefreshToast()
 })
 </script>
 
@@ -117,7 +167,7 @@ onUnmounted(() => {
 
         <div class="header-actions" :class="{ 'search-page-actions': route.name === 'search' }">
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/ai" class="mobile-menu-toggle native-ai-shortcut" aria-label="AI 助手" title="AI 助手" @click="closeMenu"><Bot :size="22" aria-hidden="true" /></a>
-          <button type="button" class="page-refresh-button" :class="{ 'is-refreshing': pageRefreshing }" aria-label="刷新当前页面" title="刷新当前页面" @click="refreshPage">
+          <button type="button" class="page-refresh-button" :class="{ 'is-refreshing': pageRefreshing }" :disabled="pageRefreshing" aria-label="刷新当前页面" title="刷新当前页面" @click="refreshPage">
             <RefreshCw :size="19" aria-hidden="true" />
           </button>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/stylus" class="native-server-link" aria-label="手写笔模式" title="手写笔模式" @click="closeMenu">
@@ -162,6 +212,9 @@ onUnmounted(() => {
     <Transition name="mobile-backdrop-transition">
       <button v-if="menuOpen" type="button" class="mobile-nav-backdrop" tabindex="-1" aria-label="关闭导航菜单" @click="closeMenu"></button>
     </Transition>
+    <Transition name="refresh-toast">
+      <div v-if="refreshErrorMessage" class="page-refresh-toast" role="status">{{ refreshErrorMessage }}</div>
+    </Transition>
     <main id="main-content" class="site-main" tabindex="-1">
       <RouterView v-if="isNativeAndroid" v-slot="{ Component, route: currentRoute }">
         <Transition :name="routeTransitionName" mode="out-in">
@@ -177,4 +230,7 @@ onUnmounted(() => {
 
 <style scoped>
 .search-page-actions { margin-left: auto; }
+.page-refresh-toast { position: fixed; top: calc(var(--header-height) + 12px); left: 50%; transform: translateX(-50%); z-index: 1100; padding: 8px 16px; border: 1px solid #fecaca; border-radius: 10px; background: #fef2f2; color: #b91c1c; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(15, 23, 42, .12); pointer-events: none; white-space: nowrap; }
+.refresh-toast-enter-active, .refresh-toast-leave-active { transition: opacity .18s ease, transform .18s ease; }
+.refresh-toast-enter-from, .refresh-toast-leave-to { opacity: 0; transform: translate(-50%, -6px); }
 </style>
