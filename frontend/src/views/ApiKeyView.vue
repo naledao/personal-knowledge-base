@@ -27,6 +27,7 @@ import {
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
 import { useCachedRoute } from '../router/useCachedRoute'
+import { usePageRefresh } from '../composables/usePageRefresh'
 
 type AuthState = 'checking' | 'authenticated' | 'unauthenticated' | 'verify-error'
 
@@ -193,6 +194,13 @@ function handleClearKey() {
 function goToTarget() {
   void router.replace(returnPath.value)
 }
+
+async function handlePageRefresh() {
+  if (submitting.value) return
+  await syncAuthStatus()
+}
+
+usePageRefresh(handlePageRefresh)
 
 onMounted(() => {
   skipNextActivated = true

@@ -24,6 +24,7 @@ import {
 } from '../api/jianguoyun'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
+import { usePageRefresh } from '../composables/usePageRefresh'
 
 const status = ref<JianguoyunAuthStatus | null>(null)
 const loading = ref(true)
@@ -46,15 +47,18 @@ const importLabels: Record<HistoryImportProgress['state'], string> = {
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 let statusRequest: Promise<void> | null = null
-function loadImportProgress(): Promise<void> {
+function loadImportProgress(silent = false): Promise<void> {
   if (statusRequest) return statusRequest
   clearTimeout(pollTimer)
   statusRequest = (async () => {
     try {
       const progress = await getHistoryImportProgress()
-      if (!disposed) { importProgress.value = progress; importError.value = "" }
+      if (!disposed) { importProgress.value = progress; importError.value = '' }
     } catch (err) {
-      if (!disposed) importError.value = extractJianguoyunError(err, '无法查询导入进度。')
+      if (!disposed) {
+        if (silent) throw err
+        importError.value = extractJianguoyunError(err, '无法查询导入进度。')
+      }
     } finally {
       statusRequest = null
       if (!disposed && importActive.value) pollTimer = setTimeout(() => void loadImportProgress(), 2000)
@@ -107,16 +111,22 @@ function formatDateTime(iso: string | null | undefined): string {
   }).format(date)
 }
 
-async function loadStatus() {
-  loading.value = true
-  errorMessage.value = ''
+async function loadStatus(silent = false) {
+  if (!silent) {
+    loading.value = true
+    errorMessage.value = ''
+  }
   try {
-    status.value = await getJianguoyunStatus()
+    const data = await getJianguoyunStatus()
+    if (backingUp.value) return
+    status.value = data
+    errorMessage.value = ''
   } catch (err) {
+    if (silent) throw err
     status.value = null
     errorMessage.value = extractJianguoyunError(err, '无法获取坚果云连接状态。')
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -137,6 +147,22 @@ function refreshStatus() {
   void loadStatus()
   void loadImportProgress()
 }
+
+async function handlePageRefresh() {
+  if (loading.value || backingUp.value || importingHistory.value) return
+  const silentStatus = status.value !== null && !errorMessage.value
+  const silentProgress = importProgress.value !== null && !importError.value
+  const results = await Promise.allSettled([
+    loadStatus(silentStatus),
+    loadImportProgress(silentProgress),
+  ])
+  const firstRejected = results.find((item) => item.status === 'rejected')
+  if (firstRejected && firstRejected.status === 'rejected') {
+    throw firstRejected.reason
+  }
+}
+
+usePageRefresh(handlePageRefresh)
 
 onMounted(refreshStatus)
 onUnmounted(() => {

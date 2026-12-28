@@ -26,6 +26,7 @@ import ProfileConfig from '../components/study-profiles/ProfileConfig.vue'
 import ProfileWeights from '../components/study-profiles/ProfileWeights.vue'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
+import { usePageRefresh } from '../composables/usePageRefresh'
 
 type HelpKey = 'overview' | 'profileCode' | 'scopeSource' | 'topics' | 'techStackRule' | 'explainStyleRule' | 'weights' | 'postQuizAction' | 'quizPhrasingPreference'
 
@@ -378,9 +379,82 @@ watch(
   },
 )
 
+function isFormDirty(cached: StudyProfileDetail | undefined): boolean {
+  if (!cached) return false
+  return (
+    form.name !== cached.name ||
+    form.isDefault !== cached.isDefault ||
+    form.scopeSource !== cached.scopeSource ||
+    form.topicsText !== cached.topics.join('\n') ||
+    form.techStackRule !== cached.techStackRule ||
+    form.explainStyleRule !== cached.explainStyleRule ||
+    form.quizPhrasingPreference !== (cached.quizPhrasingPreference ?? '') ||
+    form.postQuizAction !== (cached.postQuizAction ?? '')
+  )
+}
+
+function mergeProfileIntoForm(cached: StudyProfileDetail, latest: StudyProfileDetail) {
+  if (form.name === cached.name) form.name = latest.name
+  if (form.isDefault === cached.isDefault) form.isDefault = latest.isDefault
+  if (form.scopeSource === cached.scopeSource) form.scopeSource = latest.scopeSource
+  if (form.topicsText === cached.topics.join('\n')) form.topicsText = latest.topics.join('\n')
+  if (form.techStackRule === cached.techStackRule) form.techStackRule = latest.techStackRule
+  if (form.explainStyleRule === cached.explainStyleRule) form.explainStyleRule = latest.explainStyleRule
+  if (form.quizPhrasingPreference === (cached.quizPhrasingPreference ?? '')) {
+    form.quizPhrasingPreference = latest.quizPhrasingPreference ?? ''
+  }
+  if (form.postQuizAction === (cached.postQuizAction ?? '')) {
+    form.postQuizAction = latest.postQuizAction ?? ''
+  }
+}
+
+async function handlePageRefresh() {
+  if (loading.value || saving.value || actingCode.value !== null || weightsResetting.value) return
+  if (profiles.value.length === 0 && !isCreating.value) {
+    await loadProfiles()
+    return
+  }
+  const prevSelectedCode = selectedCode.value
+  const wasCreating = isCreating.value
+  const cached = profiles.value.find((profile) => profile.profileCode === prevSelectedCode)
+  const latestList = await listStudyProfiles()
+  // 若请求在途期间发生写操作或重新加载，丢弃本次结果。
+  if (loading.value || saving.value || actingCode.value !== null || weightsResetting.value) return
+  profiles.value = latestList
+  // 新建中或用户已切换画像时，仅更新列表，不覆盖当前表单。
+  if (wasCreating || isCreating.value || selectedCode.value !== prevSelectedCode) return
+  if (!prevSelectedCode) {
+    const fallback = latestList.find((p) => p.isDefault) || latestList[0]
+    if (fallback) fillForm(fallback)
+    return
+  }
+  const latest = latestList.find((profile) => profile.profileCode === prevSelectedCode)
+  if (!latest) {
+    if (isFormDirty(cached)) {
+      errorMessage.value = '当前画像已在别处删除，已保留当前未保存内容。'
+    } else {
+      const fallback = latestList.find((p) => p.isDefault) || latestList[0]
+      if (fallback) fillForm(fallback)
+    }
+    return
+  }
+  if (cached) {
+    mergeProfileIntoForm(cached, latest)
+  }
+  const targetScope = form.scopeSource
+  const reqId = ++weightRequestSeq
+  const data = await getStudyScopeWeights(prevSelectedCode, targetScope)
+  if (reqId === weightRequestSeq && !isCreating.value && selectedCode.value === prevSelectedCode && form.scopeSource === targetScope) {
+    weightSummary.value = data
+    weightsError.value = ''
+  }
+}
+
 async function refreshAll() {
   await loadProfiles()
 }
+
+usePageRefresh(handlePageRefresh)
 
 onMounted(() => {
   void refreshAll()

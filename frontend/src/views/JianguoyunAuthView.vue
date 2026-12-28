@@ -26,6 +26,7 @@ import {
 } from '../api/jianguoyun'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
+import { usePageRefresh } from '../composables/usePageRefresh'
 
 const JIANGUOYUN_PORTAL_URL = 'https://www.jianguoyun.com/'
 
@@ -76,6 +77,34 @@ function applyStatusToForm(data: JianguoyunAuthStatus) {
   form.username = data.username || ''
   form.appPassword = ''
   form.basePath = data.basePath || '/我的坚果云/knowledge-interview'
+}
+
+function mergeStatusIntoForm(prev: JianguoyunAuthStatus, next: JianguoyunAuthStatus) {
+  const defaultServer = 'https://dav.jianguoyun.com/dav/'
+  const defaultBase = '/我的坚果云/knowledge-interview'
+  if (form.serverUrl === (prev.serverUrl || defaultServer)) {
+    form.serverUrl = next.serverUrl || defaultServer
+  }
+  if (form.username === (prev.username || '')) {
+    form.username = next.username || ''
+  }
+  if (form.basePath === (prev.basePath || defaultBase)) {
+    form.basePath = next.basePath || defaultBase
+  }
+}
+
+async function handlePageRefresh() {
+  if (loading.value || testing.value || saving.value || disconnecting.value) return
+  if (!status.value || errorMessage.value) {
+    await loadStatus(false)
+    return
+  }
+  const prevStatus = status.value
+  const data = await getJianguoyunStatus()
+  if (testing.value || saving.value || disconnecting.value) return
+  mergeStatusIntoForm(prevStatus, data)
+  status.value = data
+  errorMessage.value = ''
 }
 
 async function loadStatus(silent = false) {
@@ -181,6 +210,8 @@ async function handleDisconnect() {
     disconnecting.value = false
   }
 }
+
+usePageRefresh(handlePageRefresh)
 
 onMounted(() => {
   void loadStatus()
