@@ -138,9 +138,10 @@ async function loadOverview(silent = false) {
 
 async function handlePageRefresh() {
   if (categoryLoading.value || overviewLoading.value) return
-  const silentCategories = !categoryError.value && categories.value.length > 0
-  const silentOverview = !recentError.value && recentItems.value.length > 0
-  const silentEs = esCount.value !== null || esCountVisible.value
+  // 已完成首屏加载且当前无错误时（含空数据态），统一走静默刷新，避免断网覆盖为空白报错。
+  const silentCategories = !categoryError.value
+  const silentOverview = !recentError.value
+  const silentEs = (silentCategories || silentOverview) && (esCount.value !== null || esCountVisible.value)
   const results = await Promise.allSettled([
     loadCategories(categoryPage.value, silentCategories),
     loadOverview(silentOverview),
