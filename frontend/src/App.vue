@@ -27,11 +27,11 @@ const routeTransitionName = computed(() => (routeNavigationDirection.value === '
 
 const activeRefreshHandler = useActivePageRefresh()
 const refreshingHandler = shallowRef<PageRefreshHandler | null>(null)
-const reloadPending = ref(false)
 const refreshErrorMessage = ref('')
 let refreshToastTimer: number | null = null
 
-const pageRefreshing = computed(() => reloadPending.value || (activeRefreshHandler.value !== null && refreshingHandler.value === activeRefreshHandler.value))
+const canRefreshPage = computed(() => activeRefreshHandler.value !== null)
+const pageRefreshing = computed(() => activeRefreshHandler.value !== null && refreshingHandler.value === activeRefreshHandler.value)
 
 function clearRefreshToast() {
   refreshErrorMessage.value = ''
@@ -50,16 +50,11 @@ function showRefreshErrorToast() {
   }, 3000)
 }
 
-/** 优先调用当前页面登记的静默刷新方法；尚未接入的页面暂时兜底整页重载。 */
+/** 调用当前页面登记的静默刷新方法，不触发整页重载。 */
 async function refreshPage() {
-  if (pageRefreshing.value) return
-  closeMenu()
   const handler = activeRefreshHandler.value
-  if (!handler) {
-    reloadPending.value = true
-    window.location.reload()
-    return
-  }
+  if (!handler || pageRefreshing.value) return
+  closeMenu()
   refreshingHandler.value = handler
   clearRefreshToast()
   const startedAt = Date.now()
@@ -167,7 +162,7 @@ onUnmounted(() => {
 
         <div class="header-actions" :class="{ 'search-page-actions': route.name === 'search' }">
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/ai" class="mobile-menu-toggle native-ai-shortcut" aria-label="AI 助手" title="AI 助手" @click="closeMenu"><Bot :size="22" aria-hidden="true" /></a>
-          <button type="button" class="page-refresh-button" :class="{ 'is-refreshing': pageRefreshing }" :disabled="pageRefreshing" aria-label="刷新当前页面" title="刷新当前页面" @click="refreshPage">
+          <button type="button" class="page-refresh-button" :class="{ 'is-refreshing': pageRefreshing }" :disabled="!canRefreshPage || pageRefreshing" :aria-label="canRefreshPage ? '刷新当前页面数据' : '当前页面不支持刷新'" :title="canRefreshPage ? '刷新当前页面数据' : '当前页面不支持刷新'" @click="refreshPage">
             <RefreshCw :size="19" aria-hidden="true" />
           </button>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/stylus" class="native-server-link" aria-label="手写笔模式" title="手写笔模式" @click="closeMenu">
