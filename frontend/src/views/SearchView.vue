@@ -568,10 +568,10 @@ onBeforeUnmount(() => controller?.abort())
 <style scoped>
 .search-page { padding: 0; color: #0f172a; }
 .search-hero { position: sticky; top: var(--header-height); z-index: 20; padding: 16px 20px; border: 1px solid #e0e7f1; border-radius: 14px; background: #f5f8fe; box-shadow: 0 8px 20px rgba(30, 41, 59, .07); }
-.hero-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.hero-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .search-hero h1 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 21px; line-height: 1.3; letter-spacing: -.02em; }
 .search-hero h1 > svg { width: 20px; height: 20px; color: #4f68d7; flex-shrink: 0; }
-.search-hero > p { margin: 0 0 12px; color: #64748b; font-size: 13px; line-height: 1.5; }
+.search-hero > p { margin: -8px 0 12px; color: #64748b; font-size: 13px; line-height: 1.5; }
 .search-form { display: flex; align-items: center; gap: 8px; max-width: 720px; min-height: 44px; padding: 4px 5px 4px 12px; background: #fff; border: 1px solid #dbe3f0; border-radius: 11px; }
 .search-form:focus-within { border-color: #417de2; box-shadow: 0 0 0 3px #2563eb18; }
 .input-icon { width: 18px; height: 18px; flex-shrink: 0; color: #7386a6; }
