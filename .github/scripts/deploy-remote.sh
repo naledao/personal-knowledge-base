@@ -45,9 +45,23 @@ if [[ ! -s "$jar.next" ]]; then
   exit 1
 fi
 
+# 若存在同名 systemd 单元，优先交由 systemd 启停，避免 Restart=always 与手工 kill 冲突。
+systemd_unit="${repo}.service"
+use_systemd=false
+if command -v systemctl >/dev/null 2>&1 && [[ -f "/etc/systemd/system/$systemd_unit" ]]; then
+  use_systemd=true
+fi
+
 # 仅管理 PID 文件记录且命令行确实包含当前应用 JAR 的进程，避免误杀其他 Java 服务。
 managed_pid() {
   local pid cmdline
+  if [[ "$use_systemd" == true ]]; then
+    pid="$(systemctl show -p MainPID --value "$systemd_unit" 2>/dev/null || true)"
+    if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null; then
+      printf '%s\n' "$pid"
+    fi
+    return 0
+  fi
   [[ -f "$pidfile" ]] || return 0
   pid="$(cat "$pidfile")"
   [[ "$pid" =~ ^[0-9]+$ ]] || return 0
@@ -61,6 +75,10 @@ managed_pid() {
 
 stop_app() {
   local pid="$1" i
+  if [[ "$use_systemd" == true ]]; then
+    systemctl stop "$systemd_unit" || true
+    return 0
+  fi
   [[ -n "$pid" ]] || return 0
   kill "$pid" 2>/dev/null || true
   for ((i=0; i<15; i++)); do
@@ -87,6 +105,20 @@ fi
 
 start_app() {
   local -a opts=("${jvm_opts[@]}") env_opts=()
+  if [[ "$use_systemd" == true ]]; then
+    if [[ "${1:-rollback}" == new && "$agent_enabled" == true && -f "$agent_jar" ]]; then
+      echo "提示：已启用 $systemd_unit 托管，未动态挂载 SkyWalking Agent；如需挂载请在 systemd 单元中配置。" >&2
+    fi
+    systemctl start "$systemd_unit"
+    local pid='' i
+    for ((i=0; i<10; i++)); do
+      pid="$(systemctl show -p MainPID --value "$systemd_unit" 2>/dev/null || true)"
+      [[ "$pid" =~ ^[1-9][0-9]*$ ]] && break
+      sleep 0.5
+    done
+    printf '%s\n' "${pid:-0}" > "$pidfile"
+    return 0
+  fi
   # 回滚始终使用原 JVM 参数，不挂载 Agent。
   if [[ "${1:-rollback}" == new && "$agent_enabled" == true && -f "$agent_jar" ]]; then
     opts+=(-javaagent:"$agent_jar" -Xss512k -XX:MaxMetaspaceSize=256m --add-exports java.base/sun.net.www=ALL-UNNAMED)
@@ -100,6 +132,7 @@ start_app() {
 
 check_health() {
   local pid="$1" i
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
   for ((i=0; i<30; i++)); do
     if kill -0 "$pid" 2>/dev/null && curl -fsS -o /dev/null --max-time 3 "http://127.0.0.1:$port/"; then
       sleep 1
