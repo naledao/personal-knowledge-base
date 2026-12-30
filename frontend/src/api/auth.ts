@@ -37,7 +37,7 @@ export function maskApiKey(key: string): string {
 
 /** 独立验证，不触发业务接口的 401 自动跳转拦截器。 */
 export async function verifyApiKey(key: string): Promise<void> {
-  await axios.get('/api/categories', {
+  await axios.get(`${import.meta.env.BASE_URL}api/categories`, {
     headers: { Authorization: `Bearer ${key}` },
     timeout: 10000,
   })

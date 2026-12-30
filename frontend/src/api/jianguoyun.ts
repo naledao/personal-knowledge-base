@@ -43,7 +43,7 @@ interface ProblemDetailBody {
   errorCode?: string
 }
 
-const client = axios.create({ baseURL: '/api', timeout: 25000 })
+const client = axios.create({ baseURL: `${import.meta.env.BASE_URL}api`, timeout: 25000 })
 
 client.interceptors.request.use((config) => {
   const key = getApiKey()

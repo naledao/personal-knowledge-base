@@ -44,6 +44,8 @@ jobs:
 
       - name: 打包前端
         working-directory: frontend
+        env:
+          VITE_BASE_PATH: ${{ vars.DEPLOY_BASE_PATH || '/pkb/' }}
         run: |
           npm ci
           npm run build

@@ -66,7 +66,7 @@ export interface KnowledgeTag {
   createdAt: string | null
 }
 
-const client = axios.create({ baseURL: '/api', timeout: 10000 })
+const client = axios.create({ baseURL: `${import.meta.env.BASE_URL}api`, timeout: 10000 })
 
 client.interceptors.request.use((config) => {
   const key = getApiKey()
