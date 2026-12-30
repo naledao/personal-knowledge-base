@@ -184,10 +184,12 @@ onDeactivated(() => closeMenu())
 .variant-header .mode-trigger.open, .variant-header .mode-trigger:focus-visible { border-color: #2563eb; box-shadow: 0 0 0 3px #2563eb18; }
 .variant-header .mode-trigger-chevron { width: 12px; height: 12px; }
 
-.variant-form .mode-trigger { padding: 6px 9px 6px 11px; border: 1px solid #dbe3f0; border-radius: 10px; background: #f1f5f9; color: #1e293b; font-size: 13px; font-weight: 650; }
-.variant-form .mode-trigger:hover { border-color: #c7d2e3; background: #e8eef6; color: #1e293b; }
-.variant-form .mode-trigger.open, .variant-form .mode-trigger:focus-visible { border-color: #818cf8; background: #f1f5f9; box-shadow: 0 0 0 3px #6366f119; }
+.variant-form .mode-trigger { padding: 6px 9px 6px 11px; border: 1px solid #d4e2ff; border-radius: 8px; background: #eff6ff; color: #1d4ed8; font-size: 13px; font-weight: 650; }
+.variant-form .mode-trigger-icon { flex-shrink: 0; }
+.variant-form .mode-trigger:hover { border-color: #b8d0fb; background: #e3efff; }
+.variant-form .mode-trigger.open, .variant-form .mode-trigger:focus-visible { border-color: #2563eb; box-shadow: 0 0 0 3px #2563eb18; }
 @media (max-width: 640px) {
+  .variant-form .mode-trigger-icon { display: none; }
   .variant-form .mode-trigger { padding: 6px 8px 6px 2px; border-width: 0 1px 0 0; border-radius: 0; background: transparent; box-shadow: none; font-size: 13px; }
   .variant-form .mode-trigger:hover, .variant-form .mode-trigger.open, .variant-form .mode-trigger:focus-visible { background: transparent; box-shadow: none; color: #2563eb; }
 }
@@ -210,13 +212,13 @@ onDeactivated(() => closeMenu())
 .mode-option-check { flex-shrink: 0; color: #2563eb; }
 @media (max-width: 640px) { .mode-option { padding: 13px 14px; font-size: 15px; } }
 
-.mode-menu--home, .mode-menu--header { border-color: #d4e2ff; box-shadow: 0 12px 32px rgba(30, 64, 175, .14); }
-.mode-menu--home .mode-option, .mode-menu--header .mode-option { justify-content: flex-start; gap: 10px; padding: 8px 10px; }
-.mode-menu--home .mode-option-icon, .mode-menu--header .mode-option-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; height: 28px; border-radius: 8px; background: #eff6ff; color: #2563eb; }
-.mode-menu--home .mode-option.active, .mode-menu--header .mode-option.active { background: #f1f6ff; }
-.mode-menu--home .mode-option.selected, .mode-menu--header .mode-option.selected { background: #eff6ff; color: #1d4ed8; }
-.mode-menu--home .mode-option.selected .mode-option-icon, .mode-menu--header .mode-option.selected .mode-option-icon { background: #2563eb; color: #fff; }
-.mode-menu--home .mode-option-check, .mode-menu--header .mode-option-check { margin-left: auto; }
+.mode-menu--home, .mode-menu--header, .mode-menu--form { border-color: #d4e2ff; box-shadow: 0 12px 32px rgba(30, 64, 175, .14); }
+.mode-menu--home .mode-option, .mode-menu--header .mode-option, .mode-menu--form .mode-option { justify-content: flex-start; gap: 10px; padding: 8px 10px; }
+.mode-menu--home .mode-option-icon, .mode-menu--header .mode-option-icon, .mode-menu--form .mode-option-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; height: 28px; border-radius: 8px; background: #eff6ff; color: #2563eb; }
+.mode-menu--home .mode-option.active, .mode-menu--header .mode-option.active, .mode-menu--form .mode-option.active { background: #f1f6ff; }
+.mode-menu--home .mode-option.selected, .mode-menu--header .mode-option.selected, .mode-menu--form .mode-option.selected { background: #eff6ff; color: #1d4ed8; }
+.mode-menu--home .mode-option.selected .mode-option-icon, .mode-menu--header .mode-option.selected .mode-option-icon, .mode-menu--form .mode-option.selected .mode-option-icon { background: #2563eb; color: #fff; }
+.mode-menu--home .mode-option-check, .mode-menu--header .mode-option-check, .mode-menu--form .mode-option-check { margin-left: auto; }
 
 .mode-menu { transform-origin: top left; }
 .mode-menu-enter-active { transition: opacity 180ms var(--ease-enter, cubic-bezier(0.22, 1, 0.36, 1)), transform 180ms var(--ease-enter, cubic-bezier(0.22, 1, 0.36, 1)); }

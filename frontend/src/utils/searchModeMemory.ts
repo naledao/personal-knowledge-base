@@ -54,7 +54,7 @@ export const SEARCH_MODE_ICONS: Record<SearchMode, Component> = {
   exact: Hash,
 }
 
-/** 带图标的搜索模式选项：供首页与顶部导航栏使用；form 变体仍使用不带图标的 SEARCH_MODE_OPTIONS。 */
+/** 带图标的搜索模式选项：供首页、探索页与顶部导航栏统一使用。 */
 export const SEARCH_MODE_OPTIONS_WITH_ICONS = SEARCH_MODE_OPTIONS.map((option) => ({
   ...option,
   icon: SEARCH_MODE_ICONS[option.value],

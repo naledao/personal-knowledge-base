@@ -3,7 +3,7 @@ import { Search, FolderOpen, Layers3, BookOpenText, SearchX, AlertCircle, ArrowU
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter, type LocationQueryRaw } from 'vue-router'
 import { useCachedRoute } from '../router/useCachedRoute'
-import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from '../utils/searchModeMemory'
+import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS_WITH_ICONS } from '../utils/searchModeMemory'
 import SearchModeSelect from '../components/SearchModeSelect.vue'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
@@ -355,6 +355,7 @@ onBeforeUnmount(() => controller?.abort())
     <section class="search-hero" aria-labelledby="search-title">
       <div class="hero-head">
         <h1 id="search-title"><Search :size="29" aria-hidden="true" />搜索知识库</h1>
+        <HelpButton label="查看搜索说明" @click="showSmartHelp = true" />
       </div>
       <p v-if="activeMode !== 'smart'" class="hero-hint">
         <template v-if="activeMode === 'exact'">精确搜索目前仅支持按条目 ID 查找，输入正整数编号直接定位对应知识条目。</template>
@@ -362,8 +363,7 @@ onBeforeUnmount(() => controller?.abort())
       </p>
       <form class="search-form" role="search" @submit.prevent="submitSearch">
         <Search class="input-icon" :size="20" aria-hidden="true" />
-        <SearchModeSelect v-model="modeModel" :options="SEARCH_MODE_OPTIONS" variant="form" />
-        <HelpButton label="查看搜索说明" @click="showSmartHelp = true" />
+        <SearchModeSelect v-model="modeModel" :options="SEARCH_MODE_OPTIONS_WITH_ICONS" variant="home" />
         <input
           v-model="searchInput"
           type="search"
@@ -568,11 +568,12 @@ onBeforeUnmount(() => controller?.abort())
 <style scoped>
 .search-page { padding: 0; color: #0f172a; }
 .search-hero { position: sticky; top: var(--header-height); z-index: 20; padding: 16px 20px; border: 1px solid #e0e7f1; border-radius: 14px; background: #f5f8fe; box-shadow: 0 8px 20px rgba(30, 41, 59, .07); }
+.hero-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .search-hero h1 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 21px; line-height: 1.3; letter-spacing: -.02em; }
 .search-hero h1 > svg { width: 20px; height: 20px; color: #4f68d7; flex-shrink: 0; }
 .search-hero > p { margin: 0 0 12px; color: #64748b; font-size: 13px; line-height: 1.5; }
 .search-form { display: flex; align-items: center; gap: 8px; max-width: 720px; min-height: 44px; padding: 4px 5px 4px 12px; background: #fff; border: 1px solid #dbe3f0; border-radius: 11px; }
-.search-form:focus-within { border-color: #818cf8; box-shadow: 0 0 0 3px #6366f119; }
+.search-form:focus-within { border-color: #417de2; box-shadow: 0 0 0 3px #2563eb18; }
 .input-icon { width: 18px; height: 18px; flex-shrink: 0; color: #7386a6; }
 .search-form input { min-width: 0; flex: 1; border: 0; outline: 0; font: inherit; font-size: 14px; background: transparent; color: #0f172a; }
 .search-form input::placeholder { color: #94a3b8; }
