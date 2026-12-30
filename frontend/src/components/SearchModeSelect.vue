@@ -205,12 +205,12 @@ onDeactivated(() => closeMenu())
 @media (max-width: 640px) { .mode-option { padding: 13px 14px; font-size: 15px; } }
 
 .mode-menu--home, .mode-menu--header { border-color: #d4e2ff; box-shadow: 0 12px 32px rgba(30, 64, 175, .14); }
-.mode-menu--home .mode-option, .mode-menu--header .mode-option .mode-option { justify-content: flex-start; gap: 10px; padding: 8px 10px; }
-.mode-menu--home .mode-option-icon, .mode-menu--header .mode-option-icon .mode-option-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; height: 28px; border-radius: 8px; background: #eff6ff; color: #2563eb; }
-.mode-menu--home .mode-option.active, .mode-menu--header .mode-option.active .mode-option.active { background: #f1f6ff; }
-.mode-menu--home .mode-option.selected, .mode-menu--header .mode-option.selected .mode-option.selected { background: #eff6ff; color: #1d4ed8; }
-.mode-menu--home .mode-option.selected .mode-option-icon, .mode-menu--header .mode-option.selected .mode-option-icon .mode-option.selected .mode-option-icon { background: #2563eb; color: #fff; }
-.mode-menu--home .mode-option-check, .mode-menu--header .mode-option-check .mode-option-check { margin-left: auto; }
+.mode-menu--home .mode-option, .mode-menu--header .mode-option { justify-content: flex-start; gap: 10px; padding: 8px 10px; }
+.mode-menu--home .mode-option-icon, .mode-menu--header .mode-option-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; height: 28px; border-radius: 8px; background: #eff6ff; color: #2563eb; }
+.mode-menu--home .mode-option.active, .mode-menu--header .mode-option.active { background: #f1f6ff; }
+.mode-menu--home .mode-option.selected, .mode-menu--header .mode-option.selected { background: #eff6ff; color: #1d4ed8; }
+.mode-menu--home .mode-option.selected .mode-option-icon, .mode-menu--header .mode-option.selected .mode-option-icon { background: #2563eb; color: #fff; }
+.mode-menu--home .mode-option-check, .mode-menu--header .mode-option-check { margin-left: auto; }
 
 .mode-menu { transform-origin: top left; }
 .mode-menu-enter-active { transition: opacity 180ms var(--ease-enter, cubic-bezier(0.22, 1, 0.36, 1)), transform 180ms var(--ease-enter, cubic-bezier(0.22, 1, 0.36, 1)); }
