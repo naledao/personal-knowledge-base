@@ -28,7 +28,9 @@ public class MyBatisJianguoyunAccountConfigRepository implements JianguoyunAccou
 
     @Override
     public void save(JianguoyunAccountConfig config) {
-        mapper.upsert(JianguoyunAccountConfigRow.fromDomain(config, secretCipher));
+        // 无环境变量密钥时沿用记录中已有的加密密钥，避免再次保存误清空密钥列
+        String existingKey = secretCipher.hasKey() ? null : mapper.findEncryptionKeyByConfigKey(config.configKey());
+        mapper.upsert(JianguoyunAccountConfigRow.fromDomain(config, secretCipher, existingKey));
     }
 
     @Override

@@ -110,10 +110,16 @@ MCP_API_KEY=your_random_api_key
 | `MYSQL_PASSWORD` | 数据库密码 |
 | `MCP_API_KEY` | 接口认证密钥 |
 | `MCP_SERVER_PROTOCOL` | MCP 服务协议，配置文件默认值为 `STATELESS` |
-| `JIANGUOYUN_ENCRYPTION_KEY` | 坚果云授权信息相关加密配置 |
+| `JIANGUOYUN_ENCRYPTION_KEY` | 坚果云授权信息相关加密配置（可选，配合数据库 `encryption_key` 列使用） |
 | `GITHUB_RELEASE_TOKEN` | GitHub Release 访问相关配置 |
 
 完整配置项及默认值请参阅 [application.yaml](backend/src/main/resources/application.yaml)。按需配置坚果云和应用更新相关参数。
+
+**坚果云密码加密与 SQL 导入说明**：
+- `jianguoyun_auth_config.encryption_key` 保存加密当前 `app_password` 所用的原始密钥，会随数据库备份 SQL 一并导出；导入新环境后即使未配置或配置了不同的 `JIANGUOYUN_ENCRYPTION_KEY` 也可直接解密使用。
+- 读取优先级：明文直接使用；密文优先使用记录中的 `encryption_key`，该列为空时回退环境变量 `JIANGUOYUN_ENCRYPTION_KEY`。写入优先级：环境变量密钥优先于记录已有密钥；两者均为空时存明文且密钥列留空。
+- 存量密文升级：在原环境携带原 `JIANGUOYUN_ENCRYPTION_KEY` 启动后端时会自动幂等补写 `encryption_key` 列（可通过 `jianguoyun.webdav.encryption-key-backfill-enabled=false` 关闭），之后再导出新备份即可导入即用。升级前导出且不含 `encryption_key` 的旧密文备份在无原密钥时无法恢复。
+- **安全风险**：密钥与密文同库存放使静态加密防护基本等同明文，且备份 SQL 可能上传至同一个坚果云；请仅在你能严格控制数据库与备份访问权限的场景下使用，勿与其他系统共用密钥。一旦泄露，请立即在坚果云撤销对应第三方应用密码。
 
 > 不要将真实密码、API Key、访问令牌或 `.env` 文件提交到 Git 仓库。
 
