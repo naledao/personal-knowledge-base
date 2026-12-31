@@ -110,6 +110,34 @@ export function extractJianguoyunError(err: unknown, fallback = '操作失败，
   return err instanceof Error && err.message ? err.message : fallback
 }
 
+/** 坚果云 WebDAV 远程文件元数据（对应后端 JianguoyunRemoteFile）。 */
+export interface JianguoyunRemoteFile {
+  fileName: string
+  relativePath: string
+  remotePath: string
+  sizeBytes: number
+  contentType: string
+  lastModified: string | null
+  etag: string
+}
+
+/** 坚果云工作目录文件列表（对应后端 JianguoyunDirectoryListing）。 */
+export interface JianguoyunDirectoryListing {
+  basePath: string
+  directory: string
+  remotePath: string
+  exists: boolean
+  truncated: boolean
+  files: JianguoyunRemoteFile[]
+  listedAt: string
+}
+
+/** 列举当前已绑定坚果云工作目录（或其相对子目录）下的远程文件列表。 */
+export async function listJianguoyunFiles(directory?: string): Promise<JianguoyunDirectoryListing> {
+  const params = directory && directory.trim() ? { directory: directory.trim() } : undefined
+  const { data } = await client.get<JianguoyunDirectoryListing>('/jianguoyun/files', { params })
+  return data
+}
 /** 数据库备份并上传至坚果云的结果（对应后端 JianguoyunDatabaseBackupResult）。 */
 export interface JianguoyunDatabaseBackupResult {
   databaseName: string

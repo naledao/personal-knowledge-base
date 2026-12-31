@@ -9,6 +9,8 @@ import com.example.backend.jianguoyun.domain.gateway.JianguoyunWebDavGateway;
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException;
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException.ErrorCode;
 import com.example.backend.jianguoyun.domain.model.JianguoyunCredential;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
+import com.example.backend.jianguoyun.domain.model.JianguoyunRemoteFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadResult;
 import java.io.ByteArrayInputStream;
@@ -16,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -90,6 +93,29 @@ class JianguoyunFileApplicationServiceTests {
         MockMultipartFile empty = new MockMultipartFile("file", "empty.txt", "text/plain", new byte[0]);
         JianguoyunAuthException ex = assertThrows(JianguoyunAuthException.class,
                 () -> fileService.upload("docs", empty, true));
+        assertEquals(ErrorCode.INVALID_FILE, ex.errorCode());
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
+    void listsFilesUsingNormalizedDirectoryAndActiveCredential() {
+        JianguoyunDirectoryListing expected = new JianguoyunDirectoryListing(
+                credential.basePath(),
+                "backups/database",
+                "/我的坚果云/knowledge-interview/backups/database",
+                true,
+                false,
+                List.of(new JianguoyunRemoteFile("db.sql", "backups/database/db.sql", "/我的坚果云/knowledge-interview/backups/database/db.sql", 2048L, "application/sql", Instant.now(), "\"e1\"")),
+                Instant.now()
+        );
+        when(gateway.listFiles(credential, "backups/database")).thenReturn(expected);
+        assertSame(expected, fileService.listFiles("/backups\\database/"));
+        verify(gateway).listFiles(credential, "backups/database");
+    }
+
+    @Test
+    void rejectsParentPathWhenListingFiles() {
+        JianguoyunAuthException ex = assertThrows(JianguoyunAuthException.class, () -> fileService.listFiles("../secret"));
         assertEquals(ErrorCode.INVALID_FILE, ex.errorCode());
         verifyNoInteractions(gateway);
     }

@@ -7,7 +7,9 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   FolderCheck,
+  FolderOpen,
   LoaderCircle,
   Plug,
   RefreshCw,
@@ -19,10 +21,12 @@ import {
   disconnectJianguoyun,
   extractJianguoyunError,
   getJianguoyunStatus,
+  listJianguoyunFiles,
   saveJianguoyunConfig,
   testJianguoyunConnection,
   type JianguoyunAuthStatus,
   type JianguoyunConnectionCheckResult,
+  type JianguoyunDirectoryListing,
 } from '../api/jianguoyun'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
@@ -40,6 +44,11 @@ const confirmDisconnect = ref(false)
 const showPassword = ref(false)
 const showGuideModal = ref(false)
 const showInfoModal = ref(false)
+const showFilesHelpModal = ref(false)
+const directoryListing = ref<JianguoyunDirectoryListing | null>(null)
+const filesLoading = ref(false)
+const filesError = ref('')
+let filesRequestSeq = 0
 const errorMessage = ref('')
 const successMessage = ref('')
 
@@ -57,6 +66,42 @@ const statusBadge = computed(() => {
   return { label: '未连接', tone: 'idle' as const }
 })
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
+function resetRemoteFiles() {
+  filesRequestSeq++
+  directoryListing.value = null
+  filesError.value = ''
+  filesLoading.value = false
+}
+
+async function loadRemoteFiles() {
+  if (!status.value?.connected) {
+    resetRemoteFiles()
+    return
+  }
+  const seq = ++filesRequestSeq
+  filesLoading.value = true
+  filesError.value = ''
+  try {
+    const listing = await listJianguoyunFiles()
+    if (seq !== filesRequestSeq || !status.value?.connected) return
+    directoryListing.value = listing
+  } catch (err) {
+    if (seq !== filesRequestSeq || !status.value?.connected) return
+    directoryListing.value = null
+    filesError.value = extractJianguoyunError(err, '无法读取坚果云工作目录文件。')
+  } finally {
+    if (seq === filesRequestSeq) {
+      filesLoading.value = false
+    }
+  }
+}
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—'
   const date = new Date(iso)
@@ -105,6 +150,11 @@ async function handlePageRefresh() {
   mergeStatusIntoForm(prevStatus, data)
   status.value = data
   errorMessage.value = ''
+  if (data.connected) {
+    await loadRemoteFiles()
+  } else {
+    resetRemoteFiles()
+  }
 }
 
 async function loadStatus(silent = false) {
@@ -117,6 +167,11 @@ async function loadStatus(silent = false) {
     status.value = data
     if (!silent) {
       applyStatusToForm(data)
+      if (data.connected) {
+        void loadRemoteFiles()
+      } else {
+        resetRemoteFiles()
+      }
     }
   } catch (err) {
     errorMessage.value = extractJianguoyunError(err, '无法获取坚果云认证状态。')
@@ -185,6 +240,11 @@ async function handleSaveAndConnect() {
     status.value = res.status
     checkResult.value = res.verification
     applyStatusToForm(res.status)
+    if (res.status.connected) {
+      void loadRemoteFiles()
+    } else {
+      resetRemoteFiles()
+    }
     successMessage.value = res.verification.message || '坚果云认证成功，配置已保存到数据库。'
   } catch (err) {
     errorMessage.value = extractJianguoyunError(err, '保存坚果云配置失败。')
@@ -202,6 +262,7 @@ async function handleDisconnect() {
     await disconnectJianguoyun()
     confirmDisconnect.value = false
     checkResult.value = null
+    resetRemoteFiles()
     await loadStatus()
     successMessage.value = '已断开坚果云连接并清除数据库中的凭据。'
   } catch (err) {
@@ -273,6 +334,69 @@ onMounted(() => {
           </div>
         </div>
 
+        <section v-if="status?.connected" class="files-section" aria-label="同步工作目录文件">
+          <div class="files-head">
+            <div class="files-title-group">
+              <FolderOpen :size="16" />
+              <h2>工作目录文件</h2>
+              <span v-if="directoryListing?.exists" class="files-count">
+                {{ directoryListing.files.length }} 个文件
+              </span>
+              <span v-if="directoryListing?.truncated" class="warn-tag">仅展示部分</span>
+              <HelpButton
+                size="sm"
+                label="查看工作目录文件说明"
+                title="工作目录文件说明"
+                @click="showFilesHelpModal = true"
+              />
+            </div>
+            <button type="button" class="ghost-btn files-refresh-btn" :disabled="filesLoading" @click="loadRemoteFiles">
+              <RefreshCw :size="14" :class="{ 'is-spin': filesLoading }" />
+              <span>刷新文件</span>
+            </button>
+          </div>
+
+          <div v-if="filesError" class="banner is-error files-banner" role="alert">
+            <AlertCircle :size="16" />
+            <span>{{ filesError }}</span>
+          </div>
+          <div v-else-if="filesLoading && !directoryListing" class="files-state">
+            <LoaderCircle :size="18" class="is-spin" />
+            <span>正在读取工作目录文件…</span>
+          </div>
+          <div v-else-if="directoryListing && !directoryListing.exists" class="files-state">
+            同步工作目录尚未创建
+          </div>
+          <div v-else-if="directoryListing && directoryListing.files.length === 0" class="files-state">
+            当前工作目录暂无文件
+          </div>
+          <div v-else-if="directoryListing && directoryListing.files.length" class="files-table-wrap">
+            <table class="files-table">
+              <thead>
+                <tr>
+                  <th scope="col">文件 / 路径</th>
+                  <th scope="col" class="col-size">大小</th>
+                  <th scope="col" class="col-time">更新时间</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="file in directoryListing.files" :key="file.remotePath">
+                  <td class="cell-name">
+                    <div class="file-name-row">
+                      <FileText :size="15" class="file-icon" />
+                      <span class="file-name">{{ file.fileName }}</span>
+                    </div>
+                    <div v-if="file.relativePath !== file.fileName" class="file-path mono">
+                      {{ file.relativePath }}
+                    </div>
+                  </td>
+                  <td class="col-size tabular">{{ formatBytes(file.sizeBytes) }}</td>
+                  <td class="col-time tabular">{{ formatDateTime(file.lastModified) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
         <div v-if="checkResult && checkResult.rootEntries.length" class="entries-box">
           <div class="entries-head">
             <FolderCheck :size="16" />
@@ -437,7 +561,17 @@ onMounted(() => {
         <button type="button" class="primary-btn" @click="showInfoModal = false">我知道了</button>
       </template>
     </HelpModal>
-  </section>
+    <HelpModal v-model:open="showFilesHelpModal" title="工作目录文件说明">
+      <ul class="info-help-list">
+        <li>仅以只读方式展示当前已绑定同步工作目录（含 <code>backups/database</code> 等子目录）内的文件元数据，按更新时间倒序排列。</li>
+        <li>接口不会返回或回显任何第三方应用密码与认证凭据。</li>
+        <li>为避免触发坚果云 WebDAV 限流，最多递归 5 层子目录、查询 30 个目录、展示 500 个文件；超出时会显示「仅展示部分」标记。</li>
+        <li>若目录读取失败（如应用密码失效或限流），不影响上方账号状态展示与下方配置表单保存。</li>
+      </ul>
+      <template #footer>
+        <button type="button" class="primary-btn" @click="showFilesHelpModal = false">我知道了</button>
+      </template>
+    </HelpModal>  </section>
 </template>
 
 <style scoped>
@@ -923,6 +1057,137 @@ button:disabled {
   }
 }
 
+.files-section {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 16px;
+  background: #f8fafd;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.files-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.files-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: #0f172a;
+}
+.files-title-group h2 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.files-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.warn-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.files-refresh-btn {
+  padding: 6px 11px;
+  font-size: 12.5px;
+}
+.files-banner {
+  margin: 0;
+}
+.files-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  color: #64748b;
+  font-size: 13px;
+}
+.files-table-wrap {
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+.files-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.files-table th,
+.files-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: top;
+}
+.files-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.files-table thead th {
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cell-name {
+  min-width: 200px;
+}
+.file-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #0f172a;
+  font-weight: 500;
+  word-break: break-all;
+}
+.file-icon {
+  flex-shrink: 0;
+  color: #2563eb;
+}
+.file-path {
+  margin-top: 2px;
+  padding-left: 22px;
+  font-size: 11.5px;
+  color: #64748b;
+  word-break: break-all;
+}
+.files-table .col-size {
+  width: 96px;
+  text-align: right;
+  white-space: nowrap;
+  color: #334155;
+}
+.col-time {
+  width: 162px;
+  white-space: nowrap;
+  color: #475569;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
 .info-help-list {
   margin: 0;
   padding-left: 18px;

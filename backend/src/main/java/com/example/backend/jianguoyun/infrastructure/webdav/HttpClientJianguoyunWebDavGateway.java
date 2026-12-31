@@ -5,25 +5,38 @@ import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException;
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException.ErrorCode;
 import com.example.backend.jianguoyun.domain.model.JianguoyunConnectionCheckResult;
 import com.example.backend.jianguoyun.domain.model.JianguoyunCredential;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
+import com.example.backend.jianguoyun.domain.model.JianguoyunRemoteFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadResult;
 import com.example.backend.jianguoyun.infrastructure.config.JianguoyunProperties;
 import java.io.IOException;
 import java.io.StringReader;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
@@ -33,8 +46,17 @@ import org.xml.sax.InputSource;
  */
 @Component
 public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGateway {
+    private static final String DAV_NS = "DAV:";
     private static final String PROPFIND_BODY = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
             + "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:displayname/><d:resourcetype/></d:prop></d:propfind>";
+    /** 列举目录时额外请求文件大小、类型、修改时间与 ETag，供前端展示备份文件元数据。 */
+    private static final String LIST_PROPFIND_BODY = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+            + "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:displayname/><d:resourcetype/>"
+            + "<d:getcontentlength/><d:getcontenttype/><d:getlastmodified/><d:getetag/></d:prop></d:propfind>";
+    /** 防止深层或超大目录触发坚果云 WebDAV 限流（429）与耗时过长。 */
+    private static final int MAX_LIST_DEPTH = 5;
+    private static final int MAX_LIST_DIRECTORIES = 30;
+    private static final int MAX_LIST_FILES = 500;
 
     private final HttpClient httpClient;
     private final Duration requestTimeout;
@@ -128,6 +150,79 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
         );
     }
 
+    @Override
+    public JianguoyunDirectoryListing listFiles(JianguoyunCredential credential, String relativeDirectory) {
+        Objects.requireNonNull(credential, "credential 不能为空");
+        String normalizedDir = JianguoyunUploadFile.normalizeRelativeDirectory(relativeDirectory);
+        String basePath = credential.basePath();
+        String rootRemotePath = normalizedDir.isEmpty()
+                ? basePath
+                : ("/".equals(basePath) ? "/" + normalizedDir : basePath + "/" + normalizedDir);
+        String serverRoot = trimTrailingSlash(credential.serverUrl());
+        String serverPathPrefix = extractServerPathPrefix(serverRoot);
+        String rootUrl = serverRoot + JianguoyunCredential.encodePathSegments(rootRemotePath) + "/";
+        String authHeader = credential.basicAuthorizationHeader();
+
+        // 使用 Depth=1 广度优先遍历，避免坚果云拒绝 Depth=infinity，同时覆盖 backups/database 等子目录
+        Deque<DirTask> queue = new ArrayDeque<>();
+        Set<String> visitedDirs = new HashSet<>();
+        List<JianguoyunRemoteFile> files = new ArrayList<>();
+        queue.add(new DirTask(rootRemotePath, rootUrl, 0));
+        visitedDirs.add(rootRemotePath);
+
+        int queriedDirs = 0;
+        boolean truncated = false;
+        while (!queue.isEmpty()) {
+            if (queriedDirs >= MAX_LIST_DIRECTORIES) {
+                truncated = true;
+                break;
+            }
+            DirTask current = queue.removeFirst();
+            queriedDirs++;
+
+            HttpResponse<String> resp = sendPropfind(current.url(), authHeader, "1", LIST_PROPFIND_BODY);
+            int code = resp.statusCode();
+            if (code == 404) {
+                // 目标根目录尚未创建时返回 exists=false 空列表；子目录并发被删除时直接跳过
+                if (current.depth() == 0) {
+                    return new JianguoyunDirectoryListing(basePath, normalizedDir, rootRemotePath, false, false, List.of(), Instant.now());
+                }
+                continue;
+            }
+            validateRootStatus(code);
+
+            List<ParsedEntry> entries = parseDirectoryEntries(resp.body(), basePath, current.remotePath(), serverPathPrefix);
+            for (ParsedEntry entry : entries) {
+                if (entry.isCollection()) {
+                    if (visitedDirs.contains(entry.remotePath())) {
+                        continue;
+                    }
+                    if (current.depth() + 1 > MAX_LIST_DEPTH) {
+                        truncated = true;
+                        continue;
+                    }
+                    visitedDirs.add(entry.remotePath());
+                    String childUrl = serverRoot + JianguoyunCredential.encodePathSegments(entry.remotePath()) + "/";
+                    queue.add(new DirTask(entry.remotePath(), childUrl, current.depth() + 1));
+                } else {
+                    if (files.size() >= MAX_LIST_FILES) {
+                        truncated = true;
+                        break;
+                    }
+                    files.add(entry.toRemoteFile());
+                }
+            }
+            if (truncated && files.size() >= MAX_LIST_FILES) {
+                break;
+            }
+        }
+
+        files.sort(Comparator
+                .comparing(JianguoyunRemoteFile::lastModified, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(JianguoyunRemoteFile::relativePath, String.CASE_INSENSITIVE_ORDER));
+        return new JianguoyunDirectoryListing(basePath, normalizedDir, rootRemotePath, true, truncated, files, Instant.now());
+    }
+
     /** 使用 Depth=0 的 PROPFIND 探测远程目录或文件是否已存在。 */
     private boolean resourceExists(String resourceUrl, String authHeader) {
         HttpResponse<String> resp = sendPropfind(resourceUrl, authHeader, "0");
@@ -144,9 +239,7 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
 
     /** 按目录层级逐段检查并在缺失时执行 MKCOL 创建。 */
     private boolean ensureDirectoryHierarchy(JianguoyunCredential credential, String normalizedDirectoryPath) {
-        String root = credential.serverUrl().endsWith("/")
-                ? credential.serverUrl().substring(0, credential.serverUrl().length() - 1)
-                : credential.serverUrl();
+        String root = trimTrailingSlash(credential.serverUrl());
         StringBuilder currentEncoded = new StringBuilder();
         boolean anyCreated = false;
 
@@ -165,13 +258,17 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
     }
 
     private HttpResponse<String> sendPropfind(String url, String authHeader, String depth) {
+        return sendPropfind(url, authHeader, depth, PROPFIND_BODY);
+    }
+
+    private HttpResponse<String> sendPropfind(String url, String authHeader, String depth, String body) {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(requestTimeout)
                 .header("Authorization", authHeader)
                 .header("Depth", depth)
                 .header("Content-Type", "application/xml; charset=utf-8")
-                .method("PROPFIND", HttpRequest.BodyPublishers.ofString(PROPFIND_BODY, StandardCharsets.UTF_8))
+                .method("PROPFIND", HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                 .build();
         return execute(request, "查询坚果云 WebDAV 目录失败");
     }
@@ -251,11 +348,8 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
             return List.of();
         }
         try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setNamespaceAware(true);
-            Document doc = factory.newDocumentBuilder().parse(new InputSource(new StringReader(xmlBody)));
-            NodeList nodes = doc.getElementsByTagNameNS("DAV:", "displayname");
+            Document doc = parseXmlSecurely(xmlBody);
+            NodeList nodes = doc.getElementsByTagNameNS(DAV_NS, "displayname");
             List<String> names = new ArrayList<>();
             for (int i = 0; i < nodes.getLength(); i++) {
                 String text = nodes.item(i).getTextContent();
@@ -269,6 +363,244 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
             return names;
         } catch (Exception ignored) {
             return List.of();
+        }
+    }
+
+    /** 解析单层 PROPFIND Depth=1 的 multistatus XML，区分目录与文件并提取元数据。 */
+    static List<ParsedEntry> parseDirectoryEntries(
+            String xmlBody,
+            String basePath,
+            String currentRemotePath,
+            String serverPathPrefix
+    ) {
+        if (xmlBody == null || xmlBody.isBlank()) {
+            return List.of();
+        }
+        Document doc;
+        try {
+            doc = parseXmlSecurely(xmlBody);
+        } catch (Exception ex) {
+            throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR, "解析坚果云目录响应失败", ex);
+        }
+
+        String currentPrefix = "/".equals(currentRemotePath) ? "/" : currentRemotePath + "/";
+        String basePrefix = "/".equals(basePath) ? "/" : basePath + "/";
+        NodeList responses = doc.getElementsByTagNameNS(DAV_NS, "response");
+        List<ParsedEntry> result = new ArrayList<>();
+
+        for (int i = 0; i < responses.getLength(); i++) {
+            if (!(responses.item(i) instanceof Element responseEl)) {
+                continue;
+            }
+            String href = directChildText(responseEl, "href");
+            String entryPath = normalizeHrefPath(href, serverPathPrefix);
+            // 跳过自身节点、越界路径以及包含上级跳转的异常响应
+            if (entryPath.isEmpty() || entryPath.equals(currentRemotePath)
+                    || !entryPath.startsWith(currentPrefix) || !entryPath.startsWith(basePrefix)
+                    || entryPath.contains("/../") || entryPath.endsWith("/..")) {
+                continue;
+            }
+
+            Element propEl = findOkPropElement(responseEl);
+            if (propEl == null) {
+                continue;
+            }
+
+            boolean isCollection = isCollectionResource(propEl);
+            String displayName = directChildText(propEl, "displayname").trim();
+            String fallbackName = entryPath.substring(entryPath.lastIndexOf('/') + 1);
+            String fileName = displayName.isEmpty() ? fallbackName : displayName;
+            String relativePath = entryPath.substring(basePrefix.length());
+            if (relativePath.isEmpty()) {
+                continue;
+            }
+
+            long sizeBytes = parseLongSafe(directChildText(propEl, "getcontentlength"));
+            String contentType = directChildText(propEl, "getcontenttype").trim();
+            Instant lastModified = parseHttpInstant(directChildText(propEl, "getlastmodified"));
+            String etag = directChildText(propEl, "getetag").trim();
+            result.add(new ParsedEntry(isCollection, fileName, relativePath, entryPath, sizeBytes, contentType, lastModified, etag));
+        }
+        return result;
+    }
+
+    /** 禁用 DTD 与外部实体，防范 XXE 注入。 */
+    private static Document parseXmlSecurely(String xmlBody) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        factory.setExpandEntityReferences(false);
+        factory.setNamespaceAware(true);
+        return factory.newDocumentBuilder().parse(new InputSource(new StringReader(xmlBody)));
+    }
+
+    /** 优先选取 HTTP 200 状态对应的 propstat 节点中的 prop 子元素。 */
+    private static Element findOkPropElement(Element responseEl) {
+        Element firstProp = null;
+        NodeList children = responseEl.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node node = children.item(i);
+            if (!(node instanceof Element propstat) || !isDavElement(propstat, "propstat")) {
+                continue;
+            }
+            Element prop = directChildElement(propstat, "prop");
+            if (prop == null) {
+                continue;
+            }
+            String status = directChildText(propstat, "status").trim();
+            if (status.isEmpty()) {
+                if (firstProp == null) {
+                    firstProp = prop;
+                }
+                continue;
+            }
+            if (status.contains(" 200")) {
+                return prop;
+            }
+        }
+        return firstProp;
+    }
+
+    private static boolean isCollectionResource(Element propEl) {
+        Element resourceType = directChildElement(propEl, "resourcetype");
+        return resourceType != null && directChildElement(resourceType, "collection") != null;
+    }
+
+    private static Element directChildElement(Element parent, String localName) {
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node node = children.item(i);
+            if (node instanceof Element el && isDavElement(el, localName)) {
+                return el;
+            }
+        }
+        return null;
+    }
+
+    private static String directChildText(Element parent, String localName) {
+        Element el = directChildElement(parent, localName);
+        return el == null || el.getTextContent() == null ? "" : el.getTextContent();
+    }
+
+    private static boolean isDavElement(Element el, String localName) {
+        return DAV_NS.equals(el.getNamespaceURI()) && localName.equals(el.getLocalName());
+    }
+
+    private static String normalizeHrefPath(String href, String serverPathPrefix) {
+        String rawPath = extractRawPath(href);
+        if (rawPath.isEmpty()) {
+            return "";
+        }
+        String decoded = decodePathSafely(rawPath);
+        if (!decoded.startsWith("/")) {
+            decoded = "/" + decoded;
+        }
+        decoded = trimTrailingSlash(decoded);
+        if (decoded.isEmpty()) {
+            decoded = "/";
+        }
+        if (serverPathPrefix.isEmpty()) {
+            return decoded;
+        }
+        if (decoded.equals(serverPathPrefix)) {
+            return "/";
+        }
+        if (decoded.startsWith(serverPathPrefix + "/")) {
+            return decoded.substring(serverPathPrefix.length());
+        }
+        return "";
+    }
+
+    private static String extractRawPath(String href) {
+        String trimmed = href == null ? "" : href.trim();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        String pathPart = trimmed;
+        int schemeSep = pathPart.indexOf("://");
+        if (schemeSep >= 0) {
+            int firstSlash = pathPart.indexOf('/', schemeSep + 3);
+            pathPart = firstSlash >= 0 ? pathPart.substring(firstSlash) : "/";
+        }
+        int hashIdx = pathPart.indexOf('#');
+        if (hashIdx >= 0) {
+            pathPart = pathPart.substring(0, hashIdx);
+        }
+        int queryIdx = pathPart.indexOf('?');
+        if (queryIdx >= 0) {
+            pathPart = pathPart.substring(0, queryIdx);
+        }
+        return pathPart;
+    }
+
+    /** 解码 WebDAV 路径中的百分号编码，并将字面量加号保留为 + 而非空格。 */
+    private static String decodePathSafely(String rawPath) {
+        try {
+            return URLDecoder.decode(rawPath.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ex) {
+            return rawPath;
+        }
+    }
+
+    private static String extractServerPathPrefix(String serverRoot) {
+        String rawPath = trimTrailingSlash(extractRawPath(serverRoot));
+        return "/".equals(rawPath) ? "" : rawPath;
+    }
+
+    private static String trimTrailingSlash(String value) {
+        if (value == null || value.isEmpty()) {
+            return "";
+        }
+        int end = value.length();
+        while (end > 1 && value.charAt(end - 1) == '/') {
+            end--;
+        }
+        return value.substring(0, end);
+    }
+
+    private static long parseLongSafe(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return 0L;
+        }
+        try {
+            return Math.max(0L, Long.parseLong(raw.trim()));
+        } catch (NumberFormatException ex) {
+            return 0L;
+        }
+    }
+
+    private static Instant parseHttpInstant(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        try {
+            return ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+        } catch (DateTimeParseException ignored) {
+            try {
+                return Instant.parse(trimmed);
+            } catch (DateTimeParseException ignoredAgain) {
+                return null;
+            }
+        }
+    }
+
+    private record DirTask(String remotePath, String url, int depth) {}
+
+    record ParsedEntry(
+            boolean isCollection,
+            String fileName,
+            String relativePath,
+            String remotePath,
+            long sizeBytes,
+            String contentType,
+            Instant lastModified,
+            String etag
+    ) {
+        JianguoyunRemoteFile toRemoteFile() {
+            return new JianguoyunRemoteFile(fileName, relativePath, remotePath, sizeBytes, contentType, lastModified, etag);
         }
     }
 }

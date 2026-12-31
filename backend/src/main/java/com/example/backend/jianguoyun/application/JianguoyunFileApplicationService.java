@@ -4,6 +4,7 @@ import com.example.backend.jianguoyun.domain.gateway.JianguoyunWebDavGateway;
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException;
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException.ErrorCode;
 import com.example.backend.jianguoyun.domain.model.JianguoyunCredential;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadResult;
 import java.io.IOException;
@@ -131,6 +132,18 @@ public class JianguoyunFileApplicationService {
         } catch (IOException ex) {
             throw new JianguoyunAuthException(ErrorCode.INVALID_FILE, "读取上传文件内容失败：" + ex.getMessage(), ex);
         }
+    }
+
+    /**
+     * 列举当前已绑定坚果云工作目录（或其指定相对子目录）下的远程文件列表。
+     *
+     * @param relativeDirectory 可选，相对于坚果云工作目录的子目录
+     * @return 远程文件列表元数据（不含凭据）
+     */
+    public JianguoyunDirectoryListing listFiles(String relativeDirectory) {
+        String normalizedDirectory = JianguoyunUploadFile.normalizeRelativeDirectory(relativeDirectory);
+        JianguoyunCredential credential = authService.requireActiveCredential();
+        return webDavGateway.listFiles(credential, normalizedDirectory);
     }
 
     /** 兼容部分客户端在原始文件名中携带路径前缀（如 C:\fakepath\a.png）的情况，仅提取末级文件名。 */

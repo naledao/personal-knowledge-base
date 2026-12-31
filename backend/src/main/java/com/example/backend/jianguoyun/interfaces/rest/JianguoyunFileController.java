@@ -2,11 +2,13 @@ package com.example.backend.jianguoyun.interfaces.rest;
 
 import com.example.backend.jianguoyun.application.JianguoyunFileApplicationService;
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadResult;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -25,6 +27,19 @@ public class JianguoyunFileController {
 
     public JianguoyunFileController(JianguoyunFileApplicationService fileService) {
         this.fileService = fileService;
+    }
+
+    /**
+     * 列举当前已绑定坚果云工作目录（或其相对子目录）下的远程文件列表。
+     *
+     * @param directory 可选，相对于坚果云工作目录的子目录（如 backups/database）
+     * @return 远程文件列表元数据（不含任何密码或认证凭据）
+     */
+    @GetMapping
+    public JianguoyunDirectoryListing listFiles(
+            @RequestParam(value = "directory", required = false) String directory
+    ) {
+        return fileService.listFiles(directory);
     }
 
     /**
