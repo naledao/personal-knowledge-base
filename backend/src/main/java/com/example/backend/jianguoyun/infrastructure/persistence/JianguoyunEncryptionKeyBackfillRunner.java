@@ -60,11 +60,17 @@ public class JianguoyunEncryptionKeyBackfillRunner {
             try {
                 // 先确认环境变量密钥确实可解密当前密文，避免写入错误密钥
                 secretCipher.decrypt(row.getAppPassword());
+            } catch (IllegalStateException ex) {
+                log.warn("坚果云配置 {} 启动回填加密密钥失败（已跳过，不阻止启动）：{}", row.getConfigKey(), ex.getMessage());
+                continue;
+            }
+            try {
                 if (mapper.backfillEncryptionKey(row.getId(), row.getAppPassword(), secretCipher.rawKey()) > 0) {
                     updated++;
                 }
             } catch (RuntimeException ex) {
-                log.warn("坚果云配置 {} 启动回填加密密钥失败（已跳过，不阻止启动）：{}", row.getConfigKey(), ex.getMessage());
+                // 数据库层异常仅记录异常类名，避免底层消息带出 SQL 参数细节
+                log.warn("坚果云配置 {} 写入回填密钥失败（已跳过，不阻止启动）：{}", row.getConfigKey(), ex.getClass().getSimpleName());
             }
         }
         if (updated > 0) {

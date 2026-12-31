@@ -134,6 +134,7 @@ app:
 jianguoyun:
   webdav:
     encryption-key: ${JIANGUOYUN_ENCRYPTION_KEY:}
+    encryption-key-backfill-enabled: ${JIANGUOYUN_ENCRYPTION_KEY_BACKFILL_ENABLED:true}
     connect-timeout-seconds: ${JIANGUOYUN_CONNECT_TIMEOUT_SECONDS:10}
     request-timeout-seconds: ${JIANGUOYUN_REQUEST_TIMEOUT_SECONDS:20}
     upload-timeout-seconds: ${JIANGUOYUN_UPLOAD_TIMEOUT_SECONDS:60}
