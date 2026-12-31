@@ -606,7 +606,7 @@ onMounted(() => {
 .jgy-layout.has-files {
   grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
   justify-content: stretch;
-  align-items: stretch;
+  align-items: start;
 }
 
 .jgy-card {
@@ -1073,14 +1073,12 @@ button:disabled {
 .files-body {
   display: flex;
   flex-direction: column;
-  flex: 1;
   min-height: 0;
 }
 .files-banner {
   margin: 0;
 }
 .files-state {
-  flex: 1;
   min-height: 220px;
   display: flex;
   flex-direction: column;
@@ -1098,9 +1096,8 @@ button:disabled {
   color: #94a3b8;
 }
 .files-table-wrap {
-  flex: 1;
   min-height: 0;
-  max-height: 460px;
+  max-height: 520px;
   overflow: auto;
   border-radius: 12px;
   border: 1px solid #e2e8f0;
