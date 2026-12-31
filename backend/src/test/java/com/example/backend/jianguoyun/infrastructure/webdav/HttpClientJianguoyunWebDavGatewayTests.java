@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -488,6 +489,88 @@ class HttpClientJianguoyunWebDavGatewayTests {
         JianguoyunAuthException ex = assertThrows(JianguoyunAuthException.class,
                 () -> gateway.openDownload(credential, "backups/database/missing.sql"));
         assertEquals(ErrorCode.FILE_NOT_FOUND, ex.errorCode());
+    }
+    @Test
+    void followsCrossOriginRedirectWithoutLeakingAuthorizationHeader() throws Exception {
+        byte[] payload = "cross-origin-backup-data".getBytes(StandardCharsets.UTF_8);
+        AtomicReference<String> targetAuthHeader = new AtomicReference<>("UNSET");
+        HttpServer cdnServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        cdnServer.createContext("/signed/backup.sql", exchange -> {
+            targetAuthHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            exchange.getResponseHeaders().add("Content-Type", "application/sql");
+            exchange.sendResponseHeaders(200, payload.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(payload);
+            }
+        });
+        cdnServer.start();
+        try {
+            String cdnUrl = "http://127.0.0.1:" + cdnServer.getAddress().getPort() + "/signed/backup.sql";
+            server.createContext("/dav/", exchange -> {
+                if ("PROPFIND".equals(exchange.getRequestMethod())) {
+                    writeXml(exchange, 207, "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:multistatus xmlns:d=\"DAV:\"><d:response><d:propstat><d:prop><d:getcontentlength>" + payload.length + "</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>");
+                    return;
+                }
+                exchange.getResponseHeaders().add("Location", cdnUrl);
+                exchange.sendResponseHeaders(302, -1);
+                exchange.close();
+            });
+
+            JianguoyunCredential credential = new JianguoyunCredential(baseUrl, "u@qq.com", "secret-app-pass", "/我的坚果云/knowledge-interview");
+            try (JianguoyunDownloadStream stream = gateway.openDownload(credential, "backups/database/backup.sql")) {
+                assertArrayEquals(payload, stream.inputStream().readAllBytes());
+            }
+            assertNull(targetAuthHeader.get(), "跨域重定向不得透传 Basic Authorization 请求头");
+        } finally {
+            cdnServer.stop(0);
+        }
+    }
+
+    @Test
+    void followsSameOriginRedirectPreservingAuthorizationHeader() throws Exception {
+        byte[] payload = "same-origin-backup".getBytes(StandardCharsets.UTF_8);
+        AtomicReference<String> redirectedAuth = new AtomicReference<>();
+        server.createContext("/dav/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if ("PROPFIND".equals(exchange.getRequestMethod())) {
+                writeXml(exchange, 207, "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:multistatus xmlns:d=\"DAV:\"><d:response><d:propstat><d:prop><d:getcontentlength>" + payload.length + "</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>");
+                return;
+            }
+            if ("/dav/relocated/backup.sql".equals(path)) {
+                redirectedAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+                exchange.sendResponseHeaders(200, payload.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(payload);
+                }
+                return;
+            }
+            exchange.getResponseHeaders().add("Location", "/dav/relocated/backup.sql");
+            exchange.sendResponseHeaders(307, -1);
+            exchange.close();
+        });
+
+        JianguoyunCredential credential = new JianguoyunCredential(baseUrl, "u@qq.com", "pass", "/我的坚果云/knowledge-interview");
+        try (JianguoyunDownloadStream stream = gateway.openDownload(credential, "backups/database/backup.sql")) {
+            assertArrayEquals(payload, stream.inputStream().readAllBytes());
+        }
+        assertEquals(credential.basicAuthorizationHeader(), redirectedAuth.get());
+    }
+
+    @Test
+    void rejectsExcessiveRedirectsOnDownload() {
+        server.createContext("/dav/", exchange -> {
+            if ("PROPFIND".equals(exchange.getRequestMethod())) {
+                writeXml(exchange, 207, "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:multistatus xmlns:d=\"DAV:\"/>");
+                return;
+            }
+            exchange.getResponseHeaders().add("Location", exchange.getRequestURI().getRawPath());
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        JianguoyunCredential credential = new JianguoyunCredential(baseUrl, "u@qq.com", "pass", "/我的坚果云/knowledge-interview");
+        JianguoyunAuthException ex = assertThrows(JianguoyunAuthException.class,
+                () -> gateway.openDownload(credential, "backups/database/loop.sql"));
+        assertEquals(ErrorCode.WEBDAV_ERROR, ex.errorCode());
     }
     private static void writeXml(com.sun.net.httpserver.HttpExchange exchange, int status, String xml) throws IOException {
         byte[] bytes = xml.getBytes(StandardCharsets.UTF_8);

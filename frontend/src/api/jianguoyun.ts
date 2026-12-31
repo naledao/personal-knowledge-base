@@ -105,6 +105,9 @@ export function extractJianguoyunError(err: unknown, fallback = '操作失败，
     const body = err.response?.data as ProblemDetailBody | undefined
     if (body?.detail) return body.detail
     if (body?.title) return body.title
+    if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') {
+      return '请求超时，请稍后重试。'
+    }
     if (!err.response) return '无法连接后端服务，请确认后端已启动。'
   }
   return err instanceof Error && err.message ? err.message : fallback

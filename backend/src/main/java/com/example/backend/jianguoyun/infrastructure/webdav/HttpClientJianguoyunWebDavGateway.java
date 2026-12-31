@@ -63,6 +63,8 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
     private static final int MAX_LIST_FILES = 500;
     /** 单次递归列举的整体耗时预算，低于前端 25 秒请求超时，避免长时间卡死或整页失败。 */
     static final Duration DEFAULT_LIST_TIME_BUDGET = Duration.ofSeconds(15);
+    /** 下载 GET 允许的最大安全重定向次数，防止重定向死循环。 */
+    private static final int MAX_DOWNLOAD_REDIRECTS = 5;
 
     private final HttpClient httpClient;
     private final Duration requestTimeout;
@@ -292,22 +294,8 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
             throw new JianguoyunAuthException(ErrorCode.INVALID_FILE, "目标路径是目录而非文件，无法下载");
         }
 
-        // 以流式 InputStream 发起 WebDAV GET，避免将大文件整体读入内存
-        HttpRequest getRequest = HttpRequest.newBuilder()
-                .uri(URI.create(remoteUrl))
-                .timeout(uploadTimeout)
-                .header("Authorization", authHeader)
-                .GET()
-                .build();
-        HttpResponse<InputStream> resp = executeStream(getRequest, "下载坚果云文件失败");
-        int statusCode = resp.statusCode();
-        if (statusCode != 200) {
-            closeQuietly(resp.body());
-            if (statusCode == 404) {
-                throw new JianguoyunAuthException(ErrorCode.FILE_NOT_FOUND, "坚果云中未找到目标文件：" + normalizedPath);
-            }
-            validateDownloadStatus(statusCode);
-        }
+        // 以流式 InputStream 发起 WebDAV GET，手动处理安全重定向并确保跨域跳转绝不透传 Basic 凭据
+        HttpResponse<InputStream> resp = sendDownloadGetWithSafeRedirects(URI.create(remoteUrl), authHeader, normalizedPath);
 
         String contentType = resp.headers().firstValue("Content-Type")
                 .filter(v -> !v.isBlank())
@@ -398,6 +386,84 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
         }
     }
 
+    /**
+     * 执行流式 GET 下载并手动处理 301/302/303/307/308 重定向。
+     * 相比 HttpClient.Redirect.NORMAL，手动处理可严格保证跨域跳转时绝不透传手工设置的 Authorization 请求头，
+     * 同时阻止 HTTPS 降级为 HTTP 以及无限重定向循环。
+     */
+    private HttpResponse<InputStream> sendDownloadGetWithSafeRedirects(
+            URI initialUri,
+            String authHeader,
+            String normalizedPath
+    ) {
+        URI currentUri = initialUri;
+        boolean sendAuth = true;
+        for (int hop = 0; hop <= MAX_DOWNLOAD_REDIRECTS; hop++) {
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                    .uri(currentUri)
+                    .timeout(uploadTimeout)
+                    .GET();
+            if (sendAuth) {
+                reqBuilder.header("Authorization", authHeader);
+            }
+            HttpResponse<InputStream> resp = executeStream(reqBuilder.build(), "下载坚果云文件失败");
+            int statusCode = resp.statusCode();
+            if (statusCode == 200) {
+                return resp;
+            }
+            closeQuietly(resp.body());
+            if (isRedirectStatus(statusCode)) {
+                if (hop == MAX_DOWNLOAD_REDIRECTS) {
+                    throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR, "下载坚果云文件失败：重定向次数过多");
+                }
+                String location = resp.headers().firstValue("Location").orElse("").trim();
+                if (location.isEmpty()) {
+                    throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR, "下载坚果云文件失败：重定向缺少目标地址");
+                }
+                URI nextUri;
+                try {
+                    nextUri = currentUri.resolve(location);
+                } catch (IllegalArgumentException ex) {
+                    throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR, "下载坚果云文件失败：重定向目标地址无效", ex);
+                }
+                String nextScheme = nextUri.getScheme();
+                if (nextScheme == null || (!"https".equalsIgnoreCase(nextScheme) && !"http".equalsIgnoreCase(nextScheme))) {
+                    throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR, "下载坚果云文件失败：不支持的重定向协议");
+                }
+                if ("https".equalsIgnoreCase(currentUri.getScheme()) && "http".equalsIgnoreCase(nextScheme)) {
+                    throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR, "下载坚果云文件失败：拒绝不安全的协议降级重定向");
+                }
+                sendAuth = sendAuth && isSameOrigin(initialUri, nextUri);
+                currentUri = nextUri;
+                continue;
+            }
+            if (statusCode == 404) {
+                throw new JianguoyunAuthException(ErrorCode.FILE_NOT_FOUND, "坚果云中未找到目标文件：" + normalizedPath);
+            }
+            validateDownloadStatus(statusCode);
+        }
+        throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR, "下载坚果云文件失败：重定向次数过多");
+    }
+
+    private static boolean isRedirectStatus(int statusCode) {
+        return statusCode == 301 || statusCode == 302 || statusCode == 303 || statusCode == 307 || statusCode == 308;
+    }
+
+    private static boolean isSameOrigin(URI a, URI b) {
+        if (a.getScheme() == null || b.getScheme() == null || a.getHost() == null || b.getHost() == null) {
+            return false;
+        }
+        return a.getScheme().equalsIgnoreCase(b.getScheme())
+                && a.getHost().equalsIgnoreCase(b.getHost())
+                && effectivePort(a) == effectivePort(b);
+    }
+
+    private static int effectivePort(URI uri) {
+        if (uri.getPort() != -1) {
+            return uri.getPort();
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
     private HttpResponse<InputStream> executeStream(HttpRequest request, String errorPrefix) {
         try {
             return httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
