@@ -17,6 +17,7 @@ import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,6 +32,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.LongSupplier;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -57,10 +59,14 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
     private static final int MAX_LIST_DEPTH = 5;
     private static final int MAX_LIST_DIRECTORIES = 30;
     private static final int MAX_LIST_FILES = 500;
+    /** 单次递归列举的整体耗时预算，低于前端 25 秒请求超时，避免长时间卡死或整页失败。 */
+    static final Duration DEFAULT_LIST_TIME_BUDGET = Duration.ofSeconds(15);
 
     private final HttpClient httpClient;
     private final Duration requestTimeout;
     private final Duration uploadTimeout;
+    private final Duration listTimeBudget;
+    private final LongSupplier nanoClock;
 
     @Autowired
     public HttpClientJianguoyunWebDavGateway(JianguoyunProperties properties) {
@@ -78,9 +84,22 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
 
     /** 供单元测试分别指定常规请求超时与上传超时的构造器。 */
     HttpClientJianguoyunWebDavGateway(HttpClient httpClient, Duration requestTimeout, Duration uploadTimeout) {
+        this(httpClient, requestTimeout, uploadTimeout, DEFAULT_LIST_TIME_BUDGET, System::nanoTime);
+    }
+
+    /** 供单元测试指定目录列举总耗时预算与单调时钟的构造器。 */
+    HttpClientJianguoyunWebDavGateway(
+            HttpClient httpClient,
+            Duration requestTimeout,
+            Duration uploadTimeout,
+            Duration listTimeBudget,
+            LongSupplier nanoClock
+    ) {
         this.httpClient = Objects.requireNonNull(httpClient, "httpClient 不能为空");
         this.requestTimeout = Objects.requireNonNull(requestTimeout, "requestTimeout 不能为空");
         this.uploadTimeout = Objects.requireNonNull(uploadTimeout, "uploadTimeout 不能为空");
+        this.listTimeBudget = Objects.requireNonNull(listTimeBudget, "listTimeBudget 不能为空");
+        this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock 不能为空");
     }
 
     @Override
@@ -170,9 +189,18 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
         queue.add(new DirTask(rootRemotePath, rootUrl, 0));
         visitedDirs.add(rootRemotePath);
 
+        long startedAtNanos = nanoClock.getAsLong();
+        long budgetNanos = Math.max(0L, listTimeBudget.toNanos());
+        long defaultTimeoutNanos = requestTimeout.toNanos();
         int queriedDirs = 0;
         boolean truncated = false;
         while (!queue.isEmpty()) {
+            long remainingNanos = budgetNanos - (nanoClock.getAsLong() - startedAtNanos);
+            // 根目录已完成且总耗时预算耗尽时，提前结束并返回已收集文件
+            if (queriedDirs > 0 && remainingNanos <= 0L) {
+                truncated = true;
+                break;
+            }
             if (queriedDirs >= MAX_LIST_DIRECTORIES) {
                 truncated = true;
                 break;
@@ -180,7 +208,20 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
             DirTask current = queue.removeFirst();
             queriedDirs++;
 
-            HttpResponse<String> resp = sendPropfind(current.url(), authHeader, "1", LIST_PROPFIND_BODY);
+            Duration effectiveTimeout = (remainingNanos > 0L && remainingNanos < defaultTimeoutNanos)
+                    ? Duration.ofNanos(remainingNanos)
+                    : requestTimeout;
+            HttpResponse<String> resp;
+            try {
+                resp = sendPropfind(current.url(), authHeader, "1", LIST_PROPFIND_BODY, effectiveTimeout);
+            } catch (JianguoyunAuthException ex) {
+                // 子目录请求触发超时预算时保留已收集文件并标记截断；根目录超时仍向外抛出
+                if (current.depth() > 0 && ex.getCause() instanceof HttpTimeoutException) {
+                    truncated = true;
+                    break;
+                }
+                throw ex;
+            }
             int code = resp.statusCode();
             if (code == 404) {
                 // 目标根目录尚未创建时返回 exists=false 空列表；子目录并发被删除时直接跳过
@@ -262,9 +303,13 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
     }
 
     private HttpResponse<String> sendPropfind(String url, String authHeader, String depth, String body) {
+        return sendPropfind(url, authHeader, depth, body, requestTimeout);
+    }
+
+    private HttpResponse<String> sendPropfind(String url, String authHeader, String depth, String body, Duration timeout) {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
-                .timeout(requestTimeout)
+                .timeout(timeout)
                 .header("Authorization", authHeader)
                 .header("Depth", depth)
                 .header("Content-Type", "application/xml; charset=utf-8")
@@ -401,13 +446,13 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
                 continue;
             }
 
-            Element propEl = findOkPropElement(responseEl);
-            if (propEl == null) {
+            List<Element> propElements = findOkPropElements(responseEl);
+            if (propElements.isEmpty()) {
                 continue;
             }
 
-            boolean isCollection = isCollectionResource(propEl);
-            String displayName = directChildText(propEl, "displayname").trim();
+            boolean isCollection = propElements.stream().anyMatch(HttpClientJianguoyunWebDavGateway::isCollectionResource);
+            String displayName = firstNonBlankChildText(propElements, "displayname");
             String fallbackName = entryPath.substring(entryPath.lastIndexOf('/') + 1);
             String fileName = displayName.isEmpty() ? fallbackName : displayName;
             String relativePath = entryPath.substring(basePrefix.length());
@@ -415,10 +460,10 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
                 continue;
             }
 
-            long sizeBytes = parseLongSafe(directChildText(propEl, "getcontentlength"));
-            String contentType = directChildText(propEl, "getcontenttype").trim();
-            Instant lastModified = parseHttpInstant(directChildText(propEl, "getlastmodified"));
-            String etag = directChildText(propEl, "getetag").trim();
+            long sizeBytes = parseLongSafe(firstNonBlankChildText(propElements, "getcontentlength"));
+            String contentType = firstNonBlankChildText(propElements, "getcontenttype");
+            Instant lastModified = parseHttpInstant(firstNonBlankChildText(propElements, "getlastmodified"));
+            String etag = firstNonBlankChildText(propElements, "getetag");
             result.add(new ParsedEntry(isCollection, fileName, relativePath, entryPath, sizeBytes, contentType, lastModified, etag));
         }
         return result;
@@ -436,9 +481,11 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
         return factory.newDocumentBuilder().parse(new InputSource(new StringReader(xmlBody)));
     }
 
-    /** 优先选取 HTTP 200 状态对应的 propstat 节点中的 prop 子元素。 */
-    private static Element findOkPropElement(Element responseEl) {
-        Element firstProp = null;
+    /** 收集同一 response 下全部 HTTP 200 状态对应的 prop 节点（兼容 RFC 4918 多 propstat 分组）。 */
+    private static List<Element> findOkPropElements(Element responseEl) {
+        List<Element> okProps = new ArrayList<>();
+        List<Element> statuslessProps = new ArrayList<>();
+        boolean hasStatusPropstat = false;
         NodeList children = responseEl.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node node = children.item(i);
@@ -451,16 +498,33 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
             }
             String status = directChildText(propstat, "status").trim();
             if (status.isEmpty()) {
-                if (firstProp == null) {
-                    firstProp = prop;
-                }
+                statuslessProps.add(prop);
                 continue;
             }
-            if (status.contains(" 200")) {
-                return prop;
+            hasStatusPropstat = true;
+            if (isOkHttpStatus(status)) {
+                okProps.add(prop);
             }
         }
-        return firstProp;
+        if (!okProps.isEmpty()) {
+            return okProps;
+        }
+        return hasStatusPropstat ? List.of() : statuslessProps;
+    }
+
+    private static boolean isOkHttpStatus(String status) {
+        return status.matches(".*\\s200(\\s.*|$)");
+    }
+
+    /** 在合并后的多个 200 OK prop 节点中读取首个非空属性值。 */
+    private static String firstNonBlankChildText(List<Element> propElements, String localName) {
+        for (Element propEl : propElements) {
+            String text = directChildText(propEl, localName).trim();
+            if (!text.isEmpty()) {
+                return text;
+            }
+        }
+        return "";
     }
 
     private static boolean isCollectionResource(Element propEl) {

@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 坚果云通用文件上传 REST 接口。
+ * 坚果云通用文件上传与目录文件列表查询 REST 接口。
  * 路由位于 /api/jianguoyun/** 下，自动受现有 Bearer API Key 鉴权保护。
  */
 @RestController

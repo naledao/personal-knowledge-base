@@ -65,9 +65,9 @@ public final class JianguoyunUploadFile {
                 continue;
             }
             if ("..".equals(trimmed)) {
-                throw new JianguoyunAuthException(JianguoyunAuthException.ErrorCode.INVALID_FILE, "上传目录不能包含上级路径 '..'");
+                throw new JianguoyunAuthException(JianguoyunAuthException.ErrorCode.INVALID_FILE, "目录路径不能包含上级路径 '..'");
             }
-            validatePathSegmentChars(trimmed, "上传目录名");
+            validatePathSegmentChars(trimmed, "目录名");
             if (sb.length() > 0) {
                 sb.append('/');
             }

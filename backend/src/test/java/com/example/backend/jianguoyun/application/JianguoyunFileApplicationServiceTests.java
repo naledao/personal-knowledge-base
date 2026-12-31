@@ -117,6 +117,7 @@ class JianguoyunFileApplicationServiceTests {
     void rejectsParentPathWhenListingFiles() {
         JianguoyunAuthException ex = assertThrows(JianguoyunAuthException.class, () -> fileService.listFiles("../secret"));
         assertEquals(ErrorCode.INVALID_FILE, ex.errorCode());
+        assertTrue(ex.getMessage().contains("目录路径不能包含上级路径"));
         verifyNoInteractions(gateway);
     }
 }

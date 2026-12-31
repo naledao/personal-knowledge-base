@@ -18,6 +18,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -226,6 +228,198 @@ class HttpClientJianguoyunWebDavGatewayTests {
         assertTrue(listing.truncated());
     }
 
+    @Test
+    void truncatesWhenListTimeBudgetExceeded() {
+        AtomicLong clock = new AtomicLong(1_000_000_000L);
+        AtomicBoolean subdirRequested = new AtomicBoolean(false);
+        HttpClientJianguoyunWebDavGateway budgetedGateway = new HttpClientJianguoyunWebDavGateway(
+                HttpClient.newHttpClient(),
+                Duration.ofSeconds(5),
+                Duration.ofSeconds(5),
+                Duration.ofMillis(100),
+                clock::get
+        );
+        server.createContext("/dav/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if ("/dav/我的坚果云/knowledge-interview/".equals(path)) {
+                // 模拟根目录请求耗时超过 100ms 总预算
+                clock.addAndGet(Duration.ofMillis(150).toNanos());
+                writeXml(exchange, 207, """
+                        <?xml version="1.0" encoding="utf-8"?>
+                        <d:multistatus xmlns:d="DAV:">
+                          <d:response>
+                            <d:href>/dav/%E6%88%91%E7%9A%84%E5%9D%9A%E6%9E%9C%E4%BA%91/knowledge-interview/root.sql</d:href>
+                            <d:propstat><d:prop><d:displayname>root.sql</d:displayname><d:getcontentlength>512</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+                          </d:response>
+                          <d:response>
+                            <d:href>/dav/%E6%88%91%E7%9A%84%E5%9D%9A%E6%9E%9C%E4%BA%91/knowledge-interview/backups/</d:href>
+                            <d:propstat><d:prop><d:displayname>backups</d:displayname><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+                          </d:response>
+                        </d:multistatus>
+                        """);
+                return;
+            }
+            subdirRequested.set(true);
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+
+        JianguoyunCredential credential = new JianguoyunCredential(baseUrl, "u@qq.com", "pass", "/我的坚果云/knowledge-interview");
+        JianguoyunDirectoryListing listing = budgetedGateway.listFiles(credential, "");
+
+        assertTrue(listing.exists());
+        assertTrue(listing.truncated());
+        assertFalse(subdirRequested.get());
+        assertEquals(1, listing.files().size());
+        assertEquals("root.sql", listing.files().get(0).fileName());
+    }
+
+    @Test
+    void truncatesWhenSubdirectoryTimesOutWithinBudget() {
+        HttpClientJianguoyunWebDavGateway budgetedGateway = new HttpClientJianguoyunWebDavGateway(
+                HttpClient.newHttpClient(),
+                Duration.ofSeconds(5),
+                Duration.ofSeconds(5),
+                Duration.ofMillis(120),
+                System::nanoTime
+        );
+        server.createContext("/dav/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if ("/dav/我的坚果云/knowledge-interview/".equals(path)) {
+                writeXml(exchange, 207, """
+                        <?xml version="1.0" encoding="utf-8"?>
+                        <d:multistatus xmlns:d="DAV:">
+                          <d:response>
+                            <d:href>/dav/%E6%88%91%E7%9A%84%E5%9D%9A%E6%9E%9C%E4%BA%91/knowledge-interview/root.sql</d:href>
+                            <d:propstat><d:prop><d:displayname>root.sql</d:displayname><d:getcontentlength>64</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+                          </d:response>
+                          <d:response>
+                            <d:href>/dav/%E6%88%91%E7%9A%84%E5%9D%9A%E6%9E%9C%E4%BA%91/knowledge-interview/slow/</d:href>
+                            <d:propstat><d:prop><d:displayname>slow</d:displayname><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+                          </d:response>
+                        </d:multistatus>
+                        """);
+                return;
+            }
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+
+        JianguoyunCredential credential = new JianguoyunCredential(baseUrl, "u@qq.com", "pass", "/我的坚果云/knowledge-interview");
+        JianguoyunDirectoryListing listing = budgetedGateway.listFiles(credential, "");
+
+        assertTrue(listing.exists());
+        assertTrue(listing.truncated());
+        assertEquals(1, listing.files().size());
+        assertEquals("root.sql", listing.files().get(0).fileName());
+    }
+
+    @Test
+    void throwsWhenRootDirectoryTimesOut() {
+        HttpClientJianguoyunWebDavGateway shortTimeoutGateway = new HttpClientJianguoyunWebDavGateway(
+                HttpClient.newHttpClient(),
+                Duration.ofMillis(100),
+                Duration.ofMillis(100),
+                Duration.ofMillis(100),
+                System::nanoTime
+        );
+        server.createContext("/dav/", exchange -> {
+            try {
+                Thread.sleep(350);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.sendResponseHeaders(207, -1);
+            exchange.close();
+        });
+
+        JianguoyunCredential credential = new JianguoyunCredential(baseUrl, "u@qq.com", "pass", "/我的坚果云/knowledge-interview");
+        JianguoyunAuthException ex = assertThrows(JianguoyunAuthException.class, () -> shortTimeoutGateway.listFiles(credential, ""));
+        assertEquals(ErrorCode.WEBDAV_ERROR, ex.errorCode());
+    }
+
+    @Test
+    void mergesMultipleOkPropstatBlocksAndIgnoresNonOk() {
+        server.createContext("/dav/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if ("/dav/我的坚果云/knowledge-interview/".equals(path)) {
+                writeXml(exchange, 207, """
+                        <?xml version="1.0" encoding="utf-8"?>
+                        <d:multistatus xmlns:d="DAV:">
+                          <d:response>
+                            <d:href>/dav/%E6%88%91%E7%9A%84%E5%9D%9A%E6%9E%9C%E4%BA%91/knowledge-interview/split-backup.sql</d:href>
+                            <d:propstat>
+                              <d:prop><d:displayname>split-backup.sql</d:displayname><d:getcontentlength>2048</d:getcontentlength></d:prop>
+                              <d:status>HTTP/1.1 200 OK</d:status>
+                            </d:propstat>
+                            <d:propstat>
+                              <d:prop><d:getcontenttype>application/sql</d:getcontenttype><d:getlastmodified>Tue, 01 Dec 2026 09:00:00 GMT</d:getlastmodified><d:getetag>"e-split"</d:getetag></d:prop>
+                              <d:status>HTTP/1.1 200 OK</d:status>
+                            </d:propstat>
+                            <d:propstat>
+                              <d:prop><d:getcontenttype>wrong/type</d:getcontenttype><d:getcontentlength>99999</d:getcontentlength></d:prop>
+                              <d:status>HTTP/1.1 404 Not Found</d:status>
+                            </d:propstat>
+                          </d:response>
+                          <d:response>
+                            <d:href>/dav/%E6%88%91%E7%9A%84%E5%9D%9A%E6%9E%9C%E4%BA%91/knowledge-interview/split-dir/</d:href>
+                            <d:propstat>
+                              <d:prop><d:displayname>split-dir</d:displayname></d:prop>
+                              <d:status>HTTP/1.1 200 OK</d:status>
+                            </d:propstat>
+                            <d:propstat>
+                              <d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+                              <d:status>HTTP/1.1 200 OK</d:status>
+                            </d:propstat>
+                          </d:response>
+                          <d:response>
+                            <d:href>/dav/%E6%88%91%E7%9A%84%E5%9D%9A%E6%9E%9C%E4%BA%91/knowledge-interview/non-200.sql</d:href>
+                            <d:propstat>
+                              <d:prop><d:displayname>non-200.sql</d:displayname></d:prop>
+                              <d:status>HTTP/1.1 2000 Weird</d:status>
+                            </d:propstat>
+                          </d:response>
+                        </d:multistatus>
+                        """);
+                return;
+            }
+            if ("/dav/我的坚果云/knowledge-interview/split-dir/".equals(path)) {
+                writeXml(exchange, 207, """
+                        <?xml version="1.0" encoding="utf-8"?>
+                        <d:multistatus xmlns:d="DAV:">
+                          <d:response>
+                            <d:href>/dav/%E6%88%91%E7%9A%84%E5%9D%9A%E6%9E%9C%E4%BA%91/knowledge-interview/split-dir/nested.sql</d:href>
+                            <d:propstat><d:prop><d:displayname>nested.sql</d:displayname><d:getcontentlength>32</d:getcontentlength></d:prop><d:status>HTTP/2 200</d:status></d:propstat>
+                          </d:response>
+                        </d:multistatus>
+                        """);
+                return;
+            }
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+
+        JianguoyunCredential credential = new JianguoyunCredential(baseUrl, "u@qq.com", "pass", "/我的坚果云/knowledge-interview");
+        JianguoyunDirectoryListing listing = gateway.listFiles(credential, "");
+
+        assertTrue(listing.exists());
+        assertFalse(listing.truncated());
+        assertEquals(2, listing.files().size());
+
+        JianguoyunRemoteFile merged = listing.files().get(0);
+        assertEquals("split-backup.sql", merged.fileName());
+        assertEquals(2048L, merged.sizeBytes());
+        assertEquals("application/sql", merged.contentType());
+        assertEquals(Instant.parse("2026-12-01T09:00:00Z"), merged.lastModified());
+        assertEquals("\"e-split\"", merged.etag());
+
+        assertEquals("split-dir/nested.sql", listing.files().get(1).relativePath());
+    }
     private static void writeXml(com.sun.net.httpserver.HttpExchange exchange, int status, String xml) throws IOException {
         byte[] bytes = xml.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/xml; charset=utf-8");
