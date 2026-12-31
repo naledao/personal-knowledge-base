@@ -3,10 +3,16 @@ package com.example.backend.jianguoyun.interfaces.rest;
 import com.example.backend.jianguoyun.application.JianguoyunFileApplicationService;
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException;
 import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDownloadStream;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadResult;
+import java.nio.charset.StandardCharsets;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,9 +21,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 /**
- * 坚果云通用文件上传与目录文件列表查询 REST 接口。
+ * 坚果云通用文件上传、目录文件列表查询与流式下载 REST 接口。
  * 路由位于 /api/jianguoyun/** 下，自动受现有 Bearer API Key 鉴权保护。
  */
 @RestController
@@ -43,6 +50,46 @@ public class JianguoyunFileController {
     }
 
     /**
+     * 以流式方式下载当前已绑定坚果云工作目录内的指定文件。
+     *
+     * @param path 相对于坚果云工作目录的文件路径（如 backups/database/demo.sql）
+     * @return 附件流式响应，支持中文与空格文件名编码
+     */
+    @GetMapping("/download")
+    public ResponseEntity<StreamingResponseBody> download(
+            @RequestParam("path") String path
+    ) {
+        JianguoyunDownloadStream download = fileService.openDownload(path);
+        StreamingResponseBody body = output -> {
+            try (download) {
+                download.inputStream().transferTo(output);
+            }
+        };
+        MediaType mediaType = resolveMediaType(download.contentType());
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(download.fileName(), StandardCharsets.UTF_8)
+                .build();
+        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
+                .contentType(mediaType)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString());
+        if (download.contentLength() >= 0) {
+            builder.contentLength(download.contentLength());
+        }
+        return builder.body(body);
+    }
+
+    private static MediaType resolveMediaType(String rawContentType) {
+        if (rawContentType == null || rawContentType.isBlank()) {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
+        try {
+            return MediaType.parseMediaType(rawContentType);
+        } catch (InvalidMediaTypeException ex) {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
+    }
+    /**
      * 通用文件上传接口：接收 multipart/form-data 文件并上传到当前已连接的坚果云工作目录。
      *
      * @param file      待上传文件
@@ -66,7 +113,7 @@ public class JianguoyunFileController {
     public ProblemDetail handleJianguoyunException(JianguoyunAuthException ex) {
         HttpStatus status = switch (ex.errorCode()) {
             case INVALID_CONFIG, INVALID_FILE, AUTHENTICATION_FAILED -> HttpStatus.BAD_REQUEST;
-            case NOT_CONNECTED -> HttpStatus.NOT_FOUND;
+            case NOT_CONNECTED, FILE_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case ACCESS_DENIED -> HttpStatus.FORBIDDEN;
             case FILE_ALREADY_EXISTS -> HttpStatus.CONFLICT;
             case BACKUP_EXPORT_FAILED -> HttpStatus.INTERNAL_SERVER_ERROR;

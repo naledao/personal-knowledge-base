@@ -7,6 +7,7 @@ import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException.Error
 import com.example.backend.jianguoyun.domain.model.JianguoyunConnectionCheckResult;
 import com.example.backend.jianguoyun.domain.model.JianguoyunCredential;
 import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDownloadStream;
 import com.example.backend.jianguoyun.domain.model.JianguoyunRemoteFile;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -419,6 +420,74 @@ class HttpClientJianguoyunWebDavGatewayTests {
         assertEquals("\"e-split\"", merged.etag());
 
         assertEquals("split-dir/nested.sql", listing.files().get(1).relativePath());
+    }
+    @Test
+    void downloadsFileAsStreamWithHeadersAndChineseFileName() throws Exception {
+        byte[] payload = "-- sql backup content\nSELECT 1;\n".getBytes(StandardCharsets.UTF_8);
+        server.createContext("/dav/", exchange -> {
+            String method = exchange.getRequestMethod();
+            String path = exchange.getRequestURI().getPath();
+            assertEquals("/dav/我的坚果云/knowledge-interview/backups/database/备份 2026.sql", path);
+            if ("PROPFIND".equals(method)) {
+                assertEquals("0", exchange.getRequestHeaders().getFirst("Depth"));
+                writeXml(exchange, 207, "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:multistatus xmlns:d=\"DAV:\"><d:response><d:propstat><d:prop><d:getcontentlength>" + payload.length + "</d:getcontentlength><d:getcontenttype>application/sql</d:getcontenttype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>");
+                return;
+            }
+            if ("GET".equals(method)) {
+                exchange.getResponseHeaders().add("Content-Type", "application/sql; charset=utf-8");
+                exchange.sendResponseHeaders(200, payload.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(payload);
+                }
+                return;
+            }
+            exchange.sendResponseHeaders(405, -1);
+            exchange.close();
+        });
+
+        JianguoyunCredential credential = new JianguoyunCredential(baseUrl, "u@qq.com", "pass", "/我的坚果云/knowledge-interview");
+        try (JianguoyunDownloadStream stream = gateway.openDownload(credential, "backups/database/备份 2026.sql")) {
+            assertEquals("备份 2026.sql", stream.fileName());
+            assertEquals("backups/database/备份 2026.sql", stream.relativePath());
+            assertEquals("application/sql; charset=utf-8", stream.contentType());
+            assertEquals(payload.length, stream.contentLength());
+            assertArrayEquals(payload, stream.inputStream().readAllBytes());
+        }
+    }
+
+    @Test
+    void rejectsDownloadingCollectionDirectory() {
+        AtomicBoolean getInvoked = new AtomicBoolean(false);
+        server.createContext("/dav/", exchange -> {
+            if ("GET".equals(exchange.getRequestMethod())) {
+                getInvoked.set(true);
+            }
+            writeXml(exchange, 207, """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <d:multistatus xmlns:d="DAV:">
+                      <d:response>
+                        <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+                      </d:response>
+                    </d:multistatus>
+                    """);
+        });
+        JianguoyunCredential credential = new JianguoyunCredential(baseUrl, "u@qq.com", "pass", "/我的坚果云/knowledge-interview");
+        JianguoyunAuthException ex = assertThrows(JianguoyunAuthException.class,
+                () -> gateway.openDownload(credential, "backups/database"));
+        assertEquals(ErrorCode.INVALID_FILE, ex.errorCode());
+        assertFalse(getInvoked.get());
+    }
+
+    @Test
+    void translatesNotFoundOnDownload() {
+        server.createContext("/dav/", exchange -> {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        JianguoyunCredential credential = new JianguoyunCredential(baseUrl, "u@qq.com", "pass", "/我的坚果云/knowledge-interview");
+        JianguoyunAuthException ex = assertThrows(JianguoyunAuthException.class,
+                () -> gateway.openDownload(credential, "backups/database/missing.sql"));
+        assertEquals(ErrorCode.FILE_NOT_FOUND, ex.errorCode());
     }
     private static void writeXml(com.sun.net.httpserver.HttpExchange exchange, int status, String xml) throws IOException {
         byte[] bytes = xml.getBytes(StandardCharsets.UTF_8);

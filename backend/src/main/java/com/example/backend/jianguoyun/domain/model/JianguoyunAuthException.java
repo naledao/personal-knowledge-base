@@ -18,6 +18,8 @@ public class JianguoyunAuthException extends RuntimeException {
         ACCESS_DENIED,
         /** 目标文件已存在且未开启覆盖模式（409）。 */
         FILE_ALREADY_EXISTS,
+        /** 坚果云远程目标文件不存在（404）。 */
+        FILE_NOT_FOUND,
         /** 数据库备份导出失败（500）。 */
         BACKUP_EXPORT_FAILED,
         /** 请求坚果云 WebDAV 服务失败。 */

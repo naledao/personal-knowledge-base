@@ -6,11 +6,13 @@ import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException.Error
 import com.example.backend.jianguoyun.domain.model.JianguoyunConnectionCheckResult;
 import com.example.backend.jianguoyun.domain.model.JianguoyunCredential;
 import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDownloadStream;
 import com.example.backend.jianguoyun.domain.model.JianguoyunRemoteFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadResult;
 import com.example.backend.jianguoyun.infrastructure.config.JianguoyunProperties;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.StringReader;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -264,6 +266,56 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
         return new JianguoyunDirectoryListing(basePath, normalizedDir, rootRemotePath, true, truncated, files, Instant.now());
     }
 
+    @Override
+    public JianguoyunDownloadStream openDownload(JianguoyunCredential credential, String relativePath) {
+        Objects.requireNonNull(credential, "credential 不能为空");
+        String normalizedPath = JianguoyunDownloadStream.normalizeRelativeFilePath(relativePath);
+        String fileName = JianguoyunDownloadStream.extractFileName(normalizedPath);
+        String basePath = credential.basePath();
+        String basePrefix = "/".equals(basePath) ? "/" : basePath + "/";
+        String remotePath = basePrefix + normalizedPath;
+        if (!remotePath.startsWith(basePrefix)) {
+            throw new JianguoyunAuthException(ErrorCode.INVALID_FILE, "下载文件路径超出同步工作目录范围");
+        }
+        String remoteUrl = trimTrailingSlash(credential.serverUrl()) + JianguoyunCredential.encodePathSegments(remotePath);
+        String authHeader = credential.basicAuthorizationHeader();
+
+        // 先通过 Depth=0 PROPFIND 校验目标存在且为常规文件而非目录
+        HttpResponse<String> probeResp = sendPropfind(remoteUrl, authHeader, "0", LIST_PROPFIND_BODY);
+        int probeCode = probeResp.statusCode();
+        if (probeCode == 404) {
+            throw new JianguoyunAuthException(ErrorCode.FILE_NOT_FOUND, "坚果云中未找到目标文件：" + normalizedPath);
+        }
+        validateRootStatus(probeCode);
+        ProbeInfo probe = parseProbeInfo(probeResp.body());
+        if (probe.isCollection()) {
+            throw new JianguoyunAuthException(ErrorCode.INVALID_FILE, "目标路径是目录而非文件，无法下载");
+        }
+
+        // 以流式 InputStream 发起 WebDAV GET，避免将大文件整体读入内存
+        HttpRequest getRequest = HttpRequest.newBuilder()
+                .uri(URI.create(remoteUrl))
+                .timeout(uploadTimeout)
+                .header("Authorization", authHeader)
+                .GET()
+                .build();
+        HttpResponse<InputStream> resp = executeStream(getRequest, "下载坚果云文件失败");
+        int statusCode = resp.statusCode();
+        if (statusCode != 200) {
+            closeQuietly(resp.body());
+            if (statusCode == 404) {
+                throw new JianguoyunAuthException(ErrorCode.FILE_NOT_FOUND, "坚果云中未找到目标文件：" + normalizedPath);
+            }
+            validateDownloadStatus(statusCode);
+        }
+
+        String contentType = resp.headers().firstValue("Content-Type")
+                .filter(v -> !v.isBlank())
+                .orElse(probe.contentType());
+        long contentLength = resp.headers().firstValueAsLong("Content-Length")
+                .orElse(probe.contentLength());
+        return new JianguoyunDownloadStream(fileName, normalizedPath, remotePath, contentType, contentLength, resp.body());
+    }
     /** 使用 Depth=0 的 PROPFIND 探测远程目录或文件是否已存在。 */
     private boolean resourceExists(String resourceUrl, String authHeader) {
         HttpResponse<String> resp = sendPropfind(resourceUrl, authHeader, "0");
@@ -346,6 +398,45 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
         }
     }
 
+    private HttpResponse<InputStream> executeStream(HttpRequest request, String errorPrefix) {
+        try {
+            return httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR, errorPrefix + "：请求被中断", ex);
+        } catch (IOException ex) {
+            throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR, errorPrefix + "：" + ex.getMessage(), ex);
+        }
+    }
+
+    private static void closeQuietly(InputStream stream) {
+        if (stream == null) {
+            return;
+        }
+        try {
+            stream.close();
+        } catch (IOException ignored) {
+            // 忽略错误响应体关闭异常，避免掩盖原始业务错误
+        }
+    }
+
+    /** 校验 WebDAV GET 下载响应状态码。 */
+    private static void validateDownloadStatus(int statusCode) {
+        if (statusCode == 401) {
+            throw new JianguoyunAuthException(ErrorCode.AUTHENTICATION_FAILED,
+                    "坚果云账号邮箱或第三方应用密码错误（HTTP 401），请确认填写的是第三方应用密码而非登录密码");
+        }
+        if (statusCode == 403) {
+            throw new JianguoyunAuthException(ErrorCode.ACCESS_DENIED,
+                    "坚果云拒绝下载文件（HTTP 403），请检查应用密码权限或稍后重试");
+        }
+        if (statusCode == 429) {
+            throw new JianguoyunAuthException(ErrorCode.ACCESS_DENIED,
+                    "坚果云 WebDAV 请求过于频繁（HTTP 429），请稍后再试");
+        }
+        throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR,
+                "下载坚果云文件失败（HTTP " + statusCode + "）");
+    }
     /** 校验 WebDAV PUT 上传响应状态码，200/201/204 视为成功。 */
     private static void validateUploadStatus(int statusCode) {
         if (statusCode == 201 || statusCode == 204 || statusCode == 200) {
@@ -651,6 +742,36 @@ public class HttpClientJianguoyunWebDavGateway implements JianguoyunWebDavGatewa
         }
     }
 
+    /** 解析单资源 PROPFIND Depth=0 响应，判断是否为目录并提取回退元数据。 */
+    private static ProbeInfo parseProbeInfo(String xmlBody) {
+        if (xmlBody == null || xmlBody.isBlank()) {
+            return new ProbeInfo(false, "", -1L);
+        }
+        Document doc;
+        try {
+            doc = parseXmlSecurely(xmlBody);
+        } catch (Exception ex) {
+            throw new JianguoyunAuthException(ErrorCode.WEBDAV_ERROR, "解析坚果云文件元数据失败", ex);
+        }
+        NodeList responses = doc.getElementsByTagNameNS(DAV_NS, "response");
+        for (int i = 0; i < responses.getLength(); i++) {
+            if (!(responses.item(i) instanceof Element responseEl)) {
+                continue;
+            }
+            List<Element> propElements = findOkPropElements(responseEl);
+            if (propElements.isEmpty()) {
+                continue;
+            }
+            boolean isCollection = propElements.stream().anyMatch(HttpClientJianguoyunWebDavGateway::isCollectionResource);
+            String contentType = firstNonBlankChildText(propElements, "getcontenttype");
+            String lenText = firstNonBlankChildText(propElements, "getcontentlength");
+            long contentLength = lenText.isEmpty() ? -1L : parseLongSafe(lenText);
+            return new ProbeInfo(isCollection, contentType, contentLength);
+        }
+        return new ProbeInfo(false, "", -1L);
+    }
+
+    private record ProbeInfo(boolean isCollection, String contentType, long contentLength) {}
     private record DirTask(String remotePath, String url, int depth) {}
 
     record ParsedEntry(

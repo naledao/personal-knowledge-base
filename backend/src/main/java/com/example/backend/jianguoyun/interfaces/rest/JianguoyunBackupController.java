@@ -42,7 +42,7 @@ public class JianguoyunBackupController {
     public ProblemDetail handleBackupException(JianguoyunAuthException ex) {
         HttpStatus status = switch (ex.errorCode()) {
             case INVALID_CONFIG, INVALID_FILE, AUTHENTICATION_FAILED -> HttpStatus.BAD_REQUEST;
-            case NOT_CONNECTED -> HttpStatus.NOT_FOUND;
+            case NOT_CONNECTED, FILE_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case ACCESS_DENIED -> HttpStatus.FORBIDDEN;
             case FILE_ALREADY_EXISTS -> HttpStatus.CONFLICT;
             case BACKUP_EXPORT_FAILED -> HttpStatus.INTERNAL_SERVER_ERROR;

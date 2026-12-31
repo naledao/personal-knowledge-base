@@ -138,6 +138,70 @@ export async function listJianguoyunFiles(directory?: string): Promise<Jianguoyu
   const { data } = await client.get<JianguoyunDirectoryListing>('/jianguoyun/files', { params })
   return data
 }
+function parseDownloadFileName(contentDisposition: string | undefined, fallback: string): string {
+  if (contentDisposition) {
+    const utf8Match = /filename\*=UTF-8''([^;\r\n]+)/i.exec(contentDisposition)
+    if (utf8Match?.[1]) {
+      try {
+        return decodeURIComponent(utf8Match[1].trim())
+      } catch {
+        return utf8Match[1].trim()
+      }
+    }
+    const asciiMatch = /filename="?([^";\r\n]+)"?/i.exec(contentDisposition)
+    if (asciiMatch?.[1]) {
+      return asciiMatch[1].trim()
+    }
+  }
+  return fallback
+}
+
+/** 流式下载坚果云工作目录内指定文件并触发浏览器保存。 */
+export async function downloadJianguoyunFile(
+  relativePath: string,
+  fallbackFileName?: string,
+): Promise<void> {
+  try {
+    const response = await client.get<Blob>('/jianguoyun/files/download', {
+      params: { path: relativePath },
+      responseType: 'blob',
+      timeout: 120000,
+    })
+    const defaultName = fallbackFileName || relativePath.split('/').pop() || 'download'
+    const fileName = parseDownloadFileName(
+      typeof response.headers['content-disposition'] === 'string'
+        ? response.headers['content-disposition']
+        : undefined,
+      defaultName,
+    )
+    const url = URL.createObjectURL(response.data)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = fileName
+    anchor.style.display = 'none'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+      if (err.response.status === 401) {
+        throw new Error('API Key 未配置或已失效，请先完成 API Key 验证。')
+      }
+      try {
+        const text = await err.response.data.text()
+        const body = JSON.parse(text) as ProblemDetailBody
+        if (body.detail) throw new Error(body.detail)
+        if (body.title) throw new Error(body.title)
+      } catch (parseErr) {
+        if (parseErr instanceof Error && !(parseErr instanceof SyntaxError)) {
+          throw parseErr
+        }
+      }
+    }
+    throw err
+  }
+}
 /** 数据库备份并上传至坚果云的结果（对应后端 JianguoyunDatabaseBackupResult）。 */
 export interface JianguoyunDatabaseBackupResult {
   databaseName: string

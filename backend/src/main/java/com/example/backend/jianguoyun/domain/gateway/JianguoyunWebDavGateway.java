@@ -3,6 +3,7 @@ package com.example.backend.jianguoyun.domain.gateway;
 import com.example.backend.jianguoyun.domain.model.JianguoyunConnectionCheckResult;
 import com.example.backend.jianguoyun.domain.model.JianguoyunCredential;
 import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDownloadStream;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadResult;
 
@@ -32,4 +33,14 @@ public interface JianguoyunWebDavGateway {
      * @return 目录文件列表及遍历元数据
      */
     JianguoyunDirectoryListing listFiles(JianguoyunCredential credential, String relativeDirectory);
+
+    /**
+     * 以流式方式打开坚果云工作目录内指定文件的下载输入流。
+     * 会先校验目标在工作目录内且为文件而非目录；调用方负责关闭返回流。
+     *
+     * @param credential   坚果云 WebDAV 连接凭据
+     * @param relativePath 相对于工作目录的规范化文件路径
+     * @return 可关闭的远程文件下载流与元数据
+     */
+    JianguoyunDownloadStream openDownload(JianguoyunCredential credential, String relativePath);
 }

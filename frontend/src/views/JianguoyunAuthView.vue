@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Cloud,
   CloudOff,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -19,6 +20,7 @@ import {
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   disconnectJianguoyun,
+  downloadJianguoyunFile,
   extractJianguoyunError,
   getJianguoyunStatus,
   listJianguoyunFiles,
@@ -27,6 +29,7 @@ import {
   type JianguoyunAuthStatus,
   type JianguoyunConnectionCheckResult,
   type JianguoyunDirectoryListing,
+  type JianguoyunRemoteFile,
 } from '../api/jianguoyun'
 import HelpButton from '../components/HelpButton.vue'
 import HelpModal from '../components/HelpModal.vue'
@@ -48,6 +51,8 @@ const showFilesHelpModal = ref(false)
 const directoryListing = ref<JianguoyunDirectoryListing | null>(null)
 const filesLoading = ref(false)
 const filesError = ref('')
+const downloadError = ref('')
+const downloadingPaths = reactive<Record<string, boolean>>({})
 let filesRequestSeq = 0
 const errorMessage = ref('')
 const successMessage = ref('')
@@ -77,6 +82,8 @@ function resetRemoteFiles() {
   filesRequestSeq++
   directoryListing.value = null
   filesError.value = ''
+  downloadError.value = ''
+  Object.keys(downloadingPaths).forEach((key) => { delete downloadingPaths[key] })
   filesLoading.value = false
 }
 
@@ -88,6 +95,7 @@ async function loadRemoteFiles() {
   const seq = ++filesRequestSeq
   filesLoading.value = true
   filesError.value = ''
+  downloadError.value = ''
   try {
     const listing = await listJianguoyunFiles()
     if (seq !== filesRequestSeq || !status.value?.connected) return
@@ -100,6 +108,18 @@ async function loadRemoteFiles() {
     if (seq === filesRequestSeq) {
       filesLoading.value = false
     }
+  }
+}
+async function handleDownloadFile(file: JianguoyunRemoteFile) {
+  if (downloadingPaths[file.remotePath]) return
+  downloadError.value = ''
+  downloadingPaths[file.remotePath] = true
+  try {
+    await downloadJianguoyunFile(file.relativePath, file.fileName)
+  } catch (err) {
+    downloadError.value = extractJianguoyunError(err, `下载文件 ${file.fileName} 失败。`)
+  } finally {
+    delete downloadingPaths[file.remotePath]
   }
 }
 function formatDateTime(iso: string | null | undefined): string {
@@ -477,6 +497,10 @@ onMounted(() => {
         </header>
 
         <div class="files-body">
+          <div v-if="downloadError && !filesError" class="banner is-error files-banner" role="alert">
+            <AlertCircle :size="16" />
+            <span>{{ downloadError }}</span>
+          </div>
           <div v-if="filesError" class="banner is-error files-banner" role="alert">
             <AlertCircle :size="16" />
             <span>{{ filesError }}</span>
@@ -500,6 +524,7 @@ onMounted(() => {
                   <th scope="col">文件 / 路径</th>
                   <th scope="col" class="col-size">大小</th>
                   <th scope="col" class="col-time">更新时间</th>
+                  <th scope="col" class="col-action">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -515,6 +540,19 @@ onMounted(() => {
                   </td>
                   <td class="col-size tabular">{{ formatBytes(file.sizeBytes) }}</td>
                   <td class="col-time tabular">{{ formatDateTime(file.lastModified) }}</td>
+                  <td class="col-action">
+                    <button
+                      type="button"
+                      class="file-download-btn"
+                      :disabled="!!downloadingPaths[file.remotePath]"
+                      :aria-label="`下载 ${file.fileName}`"
+                      @click="handleDownloadFile(file)"
+                    >
+                      <LoaderCircle v-if="downloadingPaths[file.remotePath]" :size="13" class="is-spin" />
+                      <Download v-else :size="13" />
+                      <span>{{ downloadingPaths[file.remotePath] ? '下载中' : '下载' }}</span>
+                    </button>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -577,7 +615,7 @@ onMounted(() => {
     </HelpModal>
     <HelpModal v-model:open="showFilesHelpModal" title="工作目录文件说明">
       <ul class="info-help-list">
-        <li>仅以只读方式展示当前已绑定同步工作目录（含 <code>backups/database</code> 等子目录）内的文件元数据，按更新时间倒序排列。</li>
+        <li>支持只读查看与下载当前已绑定同步工作目录（含 <code>backups/database</code> 等子目录）内的文件元数据，按更新时间倒序排列。</li>
         <li>接口不会返回或回显任何第三方应用密码与认证凭据。</li>
         <li>为避免触发坚果云 WebDAV 限流，最多递归 5 层子目录、查询 30 个目录、展示 500 个文件；超出时会显示「仅展示部分」标记。</li>
         <li>若目录读取失败（如应用密码失效或限流），不影响账号状态展示与配置表单保存。</li>
@@ -1073,6 +1111,7 @@ button:disabled {
 .files-body {
   display: flex;
   flex-direction: column;
+  gap: 10px;
   min-height: 0;
 }
 .files-banner {
@@ -1133,7 +1172,7 @@ button:disabled {
   white-space: nowrap;
 }
 .cell-name {
-  min-width: 180px;
+  min-width: 170px;
 }
 .file-name-row {
   display: flex;
@@ -1155,15 +1194,41 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 .files-table .col-size {
-  width: 88px;
+  width: 82px;
   text-align: right;
   white-space: nowrap;
   color: #334155;
 }
 .col-time {
-  width: 150px;
+  width: 144px;
   white-space: nowrap;
   color: #475569;
+}
+.files-table .col-action {
+  width: 78px;
+  text-align: right;
+  white-space: nowrap;
+}
+.file-download-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s;
+}
+.file-download-btn:not(:disabled):hover {
+  background: #eef4ff;
+  border-color: #93c5fd;
 }
 .tabular {
   font-variant-numeric: tabular-nums;

@@ -10,6 +10,7 @@ import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException;
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException.ErrorCode;
 import com.example.backend.jianguoyun.domain.model.JianguoyunCredential;
 import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDownloadStream;
 import com.example.backend.jianguoyun.domain.model.JianguoyunRemoteFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadResult;
@@ -120,4 +121,25 @@ class JianguoyunFileApplicationServiceTests {
         assertTrue(ex.getMessage().contains("目录路径不能包含上级路径"));
         verifyNoInteractions(gateway);
     }
-}
+
+    @Test
+    void opensDownloadUsingNormalizedPathAndActiveCredential() throws Exception {
+        JianguoyunDownloadStream expected = new JianguoyunDownloadStream(
+                "db.sql", "backups/database/db.sql", "/我的坚果云/knowledge-interview/backups/database/db.sql",
+                "application/sql", 5L, new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8))
+        );
+        when(gateway.openDownload(credential, "backups/database/db.sql")).thenReturn(expected);
+        try (JianguoyunDownloadStream actual = fileService.openDownload("backups\\database\\db.sql")) {
+            assertSame(expected, actual);
+        }
+        verify(gateway).openDownload(credential, "backups/database/db.sql");
+    }
+
+    @Test
+    void rejectsInvalidDownloadPaths() {
+        for (String bad : List.of("", "   ", "../secret.sql", "backups/../secret.sql", "/etc/passwd", "\\etc\\passwd", "C:/a.sql", "backups/database/", "backups//a.sql", "backups/./a.sql")) {
+            JianguoyunAuthException ex = assertThrows(JianguoyunAuthException.class, () -> fileService.openDownload(bad), "expected reject: " + bad);
+            assertEquals(ErrorCode.INVALID_FILE, ex.errorCode());
+        }
+        verifyNoInteractions(gateway);
+    }}

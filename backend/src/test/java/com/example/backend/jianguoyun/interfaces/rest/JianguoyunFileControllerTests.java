@@ -3,6 +3,7 @@ package com.example.backend.jianguoyun.interfaces.rest;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -11,15 +12,21 @@ import com.example.backend.jianguoyun.application.JianguoyunFileApplicationServi
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException;
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException.ErrorCode;
 import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDownloadStream;
 import com.example.backend.jianguoyun.domain.model.JianguoyunRemoteFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadResult;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /** 坚果云通用文件上传 REST 控制器测试。 */
@@ -113,4 +120,53 @@ class JianguoyunFileControllerTests {
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.errorCode").value("WEBDAV_ERROR"));
     }
-}
+
+    @Test
+    void streamsDownloadedFileWithEncodedHeadersAndClosesStream() throws Exception {
+        byte[] bytes = "-- backup\nSELECT 1;".getBytes(StandardCharsets.UTF_8);
+        AtomicBoolean closed = new AtomicBoolean(false);
+        ByteArrayInputStream in = new ByteArrayInputStream(bytes) {
+            @Override
+            public void close() throws IOException {
+                closed.set(true);
+                super.close();
+            }
+        };
+        JianguoyunDownloadStream stream = new JianguoyunDownloadStream(
+                "备份 2026.sql",
+                "backups/database/备份 2026.sql",
+                "/我的坚果云/knowledge-interview/backups/database/备份 2026.sql",
+                "application/sql; charset=utf-8",
+                bytes.length,
+                in
+        );
+        when(fileService.openDownload("backups/database/备份 2026.sql")).thenReturn(stream);
+
+        MvcResult mvcResult = mvc.perform(get("/api/jianguoyun/files/download").param("path", "backups/database/备份 2026.sql"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        mvc.perform(asyncDispatch(mvcResult))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().longValue(HttpHeaders.CONTENT_LENGTH, bytes.length))
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, org.hamcrest.Matchers.containsString("attachment")))
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, org.hamcrest.Matchers.containsString("filename*=UTF-8''%E5%A4%87%E4%BB%BD%202026.sql")))
+                .andExpect(content().contentType("application/sql;charset=utf-8"))
+                .andExpect(content().bytes(bytes));
+
+        org.junit.jupiter.api.Assertions.assertTrue(closed.get());
+    }
+
+    @Test
+    void mapsDownloadErrorsToProblemDetail() throws Exception {
+        when(fileService.openDownload("../bad.sql")).thenThrow(new JianguoyunAuthException(ErrorCode.INVALID_FILE, "路径非法"));
+        mvc.perform(get("/api/jianguoyun/files/download").param("path", "../bad.sql"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_FILE"));
+
+        when(fileService.openDownload("missing.sql")).thenThrow(new JianguoyunAuthException(ErrorCode.FILE_NOT_FOUND, "文件不存在"));
+        mvc.perform(get("/api/jianguoyun/files/download").param("path", "missing.sql"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("FILE_NOT_FOUND"));
+    }}

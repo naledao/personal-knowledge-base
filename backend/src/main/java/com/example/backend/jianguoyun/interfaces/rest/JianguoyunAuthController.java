@@ -62,7 +62,7 @@ public class JianguoyunAuthController {
         HttpStatus status = switch (ex.errorCode()) {
             case INVALID_CONFIG, INVALID_FILE -> HttpStatus.BAD_REQUEST;
             case FILE_ALREADY_EXISTS -> HttpStatus.CONFLICT;
-            case NOT_CONNECTED -> HttpStatus.NOT_FOUND;
+            case NOT_CONNECTED, FILE_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case AUTHENTICATION_FAILED -> HttpStatus.BAD_REQUEST;
             case ACCESS_DENIED -> HttpStatus.FORBIDDEN;
             case BACKUP_EXPORT_FAILED -> HttpStatus.INTERNAL_SERVER_ERROR;

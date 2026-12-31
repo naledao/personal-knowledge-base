@@ -5,6 +5,7 @@ import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException;
 import com.example.backend.jianguoyun.domain.model.JianguoyunAuthException.ErrorCode;
 import com.example.backend.jianguoyun.domain.model.JianguoyunCredential;
 import com.example.backend.jianguoyun.domain.model.JianguoyunDirectoryListing;
+import com.example.backend.jianguoyun.domain.model.JianguoyunDownloadStream;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadFile;
 import com.example.backend.jianguoyun.domain.model.JianguoyunUploadResult;
 import java.io.IOException;
@@ -146,6 +147,17 @@ public class JianguoyunFileApplicationService {
         return webDavGateway.listFiles(credential, normalizedDirectory);
     }
 
+    /**
+     * 打开当前已绑定坚果云工作目录内指定文件的流式下载句柄。
+     *
+     * @param relativePath 相对于坚果云工作目录的文件路径（如 backups/database/demo.sql）
+     * @return 可关闭的远程文件下载流与元数据
+     */
+    public JianguoyunDownloadStream openDownload(String relativePath) {
+        String normalizedPath = JianguoyunDownloadStream.normalizeRelativeFilePath(relativePath);
+        JianguoyunCredential credential = authService.requireActiveCredential();
+        return webDavGateway.openDownload(credential, normalizedPath);
+    }
     /** 兼容部分客户端在原始文件名中携带路径前缀（如 C:\fakepath\a.png）的情况，仅提取末级文件名。 */
     private static String extractSafeFileName(String originalFilename) {
         if (originalFilename == null) {
