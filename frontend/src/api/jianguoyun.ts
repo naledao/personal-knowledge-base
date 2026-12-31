@@ -1,4 +1,4 @@
-import axios, { type AxiosError } from 'axios'
+import axios, { type AxiosError, type AxiosRequestConfig } from 'axios'
 import router from '../router'
 import { clearApiKey, getApiKey } from './auth'
 
@@ -43,6 +43,11 @@ interface ProblemDetailBody {
   errorCode?: string
 }
 
+interface JianguoyunRequestConfig extends AxiosRequestConfig {
+  /** 为 true 时，401 响应仅局部报错，不清空本地 API Key 也不跳转密钥页。 */
+  skipAuthRedirect?: boolean
+}
+
 const client = axios.create({ baseURL: `${import.meta.env.BASE_URL}api`, timeout: 25000 })
 
 client.interceptors.request.use((config) => {
@@ -55,7 +60,8 @@ let redirectingToKey = false
 client.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
-    if (error.response?.status === 401) {
+    const skipAuthRedirect = Boolean((error.config as JianguoyunRequestConfig | undefined)?.skipAuthRedirect)
+    if (error.response?.status === 401 && !skipAuthRedirect) {
       clearApiKey()
       if (!redirectingToKey && router.currentRoute.value.name !== 'api-key') {
         redirectingToKey = true
@@ -165,11 +171,13 @@ export async function downloadJianguoyunFile(
   fallbackFileName?: string,
 ): Promise<void> {
   try {
-    const response = await client.get<Blob>('/jianguoyun/files/download', {
+    const downloadConfig: JianguoyunRequestConfig = {
       params: { path: relativePath },
       responseType: 'blob',
       timeout: 120000,
-    })
+      skipAuthRedirect: true,
+    }
+    const response = await client.get<Blob>('/jianguoyun/files/download', downloadConfig)
     const defaultName = fallbackFileName || relativePath.split('/').pop() || 'download'
     const fileName = parseDownloadFileName(
       typeof response.headers['content-disposition'] === 'string'

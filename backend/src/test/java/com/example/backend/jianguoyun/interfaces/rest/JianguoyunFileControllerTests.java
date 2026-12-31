@@ -169,4 +169,15 @@ class JianguoyunFileControllerTests {
         mvc.perform(get("/api/jianguoyun/files/download").param("path", "missing.sql"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode").value("FILE_NOT_FOUND"));
+
+        // 坚果云 WebDAV 401 必须映射为 400 而非 401，避免触发前端清空 API Key
+        when(fileService.openDownload("auth-fail.sql")).thenThrow(new JianguoyunAuthException(ErrorCode.AUTHENTICATION_FAILED, "坚果云应用密码无效"));
+        mvc.perform(get("/api/jianguoyun/files/download").param("path", "auth-fail.sql"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("AUTHENTICATION_FAILED"));
+
+        when(fileService.openDownload("denied.sql")).thenThrow(new JianguoyunAuthException(ErrorCode.ACCESS_DENIED, "坚果云限流"));
+        mvc.perform(get("/api/jianguoyun/files/download").param("path", "denied.sql"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
     }}
