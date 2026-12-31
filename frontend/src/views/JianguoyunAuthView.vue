@@ -281,81 +281,202 @@ onMounted(() => {
 
 <template>
   <section class="jgy-page">
-    <div class="jgy-card">
-      <header class="card-head">
-        <div class="head-title">
-          <span class="brand-badge" :class="`is-${statusBadge.tone}`" aria-hidden="true">
-            <Cloud v-if="status?.connected" :size="22" />
-            <CloudOff v-else :size="22" />
-          </span>
-          <div class="title-row">
-            <h1>坚果云 WebDAV 认证</h1>
-            <span class="status-pill" :class="`is-${statusBadge.tone}`">{{ statusBadge.label }}</span>
-            <HelpButton label="查看坚果云认证说明" @click="showInfoModal = true" />
+    <div class="jgy-layout" :class="{ 'has-files': status?.connected }">
+      <div class="jgy-card jgy-config-card">
+        <header class="card-head">
+          <div class="head-title">
+            <span class="brand-badge" :class="`is-${statusBadge.tone}`" aria-hidden="true">
+              <Cloud v-if="status?.connected" :size="20" />
+              <CloudOff v-else :size="20" />
+            </span>
+            <div class="title-row">
+              <h1>坚果云 WebDAV 认证</h1>
+              <span class="status-pill" :class="`is-${statusBadge.tone}`">{{ statusBadge.label }}</span>
+              <HelpButton label="查看坚果云认证说明" @click="showInfoModal = true" />
+            </div>
           </div>
+          <button type="button" class="ghost-btn head-refresh-btn" :disabled="loading" @click="loadStatus()">
+            <RefreshCw :size="14" :class="{ 'is-spin': loading }" />
+            <span>刷新状态</span>
+          </button>
+        </header>
+
+        <div v-if="successMessage" class="banner is-success" role="status">
+          <CheckCircle2 :size="17" />
+          <span>{{ successMessage }}</span>
         </div>
-        <button type="button" class="ghost-btn" :disabled="loading" @click="loadStatus()">
-          <RefreshCw :size="15" :class="{ 'is-spin': loading }" />
-          <span>刷新状态</span>
-        </button>
-      </header>
-
-      <div v-if="successMessage" class="banner is-success" role="status">
-        <CheckCircle2 :size="17" />
-        <span>{{ successMessage }}</span>
-      </div>
-      <div v-if="errorMessage" class="banner is-error" role="alert">
-        <AlertCircle :size="17" />
-        <span>{{ errorMessage }}</span>
-      </div>
-
-      <div v-if="loading && !status" class="loading-box">
-        <LoaderCircle :size="20" class="is-spin" />
-        <span>正在查询坚果云连接状态…</span>
-      </div>
-
-      <template v-else>
-        <div v-if="status?.connected" class="account-grid">
-          <div class="info-item">
-            <span class="info-label">已绑定账号</span>
-            <strong class="info-value">{{ status.username }}</strong>
-          </div>
-          <div class="info-item">
-            <span class="info-label">同步工作目录</span>
-            <strong class="info-value mono">{{ status.basePath }}</strong>
-          </div>
-          <div class="info-item">
-            <span class="info-label">最近校验通过时间</span>
-            <strong class="info-value">{{ formatDateTime(status.lastVerifiedAt) }}</strong>
-          </div>
-          <div class="info-item">
-            <span class="info-label">最近配置更新时间</span>
-            <strong class="info-value">{{ formatDateTime(status.updatedAt) }}</strong>
-          </div>
+        <div v-if="errorMessage" class="banner is-error" role="alert">
+          <AlertCircle :size="17" />
+          <span>{{ errorMessage }}</span>
         </div>
 
-        <section v-if="status?.connected" class="files-section" aria-label="同步工作目录文件">
-          <div class="files-head">
-            <div class="files-title-group">
-              <FolderOpen :size="16" />
-              <h2>工作目录文件</h2>
-              <span v-if="directoryListing?.exists" class="files-count">
-                {{ directoryListing.files.length }} 个文件
-              </span>
-              <span v-if="directoryListing?.truncated" class="warn-tag">仅展示部分</span>
-              <HelpButton
-                size="sm"
-                label="查看工作目录文件说明"
-                title="工作目录文件说明"
-                @click="showFilesHelpModal = true"
+        <div v-if="loading && !status" class="loading-box">
+          <LoaderCircle :size="20" class="is-spin" />
+          <span>正在查询坚果云连接状态…</span>
+        </div>
+
+        <template v-else>
+          <div v-if="status?.connected" class="account-grid">
+            <div class="info-item">
+              <span class="info-label">已绑定账号</span>
+              <strong class="info-value">{{ status.username }}</strong>
+            </div>
+            <div class="info-item">
+              <span class="info-label">同步工作目录</span>
+              <strong class="info-value mono">{{ status.basePath }}</strong>
+            </div>
+            <div class="info-item">
+              <span class="info-label">最近校验通过时间</span>
+              <strong class="info-value tabular">{{ formatDateTime(status.lastVerifiedAt) }}</strong>
+            </div>
+            <div class="info-item">
+              <span class="info-label">最近配置更新时间</span>
+              <strong class="info-value tabular">{{ formatDateTime(status.updatedAt) }}</strong>
+            </div>
+          </div>
+
+          <div v-if="checkResult && checkResult.rootEntries.length" class="entries-box">
+            <div class="entries-head">
+              <FolderCheck :size="16" />
+              <span>检测到坚果云根目录条目（{{ checkResult.rootEntries.length }} 项）</span>
+            </div>
+            <div class="entries-chips">
+              <span v-for="item in checkResult.rootEntries" :key="item" class="entry-chip">{{ item }}</span>
+            </div>
+          </div>
+
+          <form class="config-form" @submit.prevent="handleSaveAndConnect">
+            <div class="form-field">
+              <label for="jgy-server-url">WebDAV 服务器地址 <span class="req">*</span></label>
+              <input
+                id="jgy-server-url"
+                v-model="form.serverUrl"
+                type="url"
+                placeholder="https://dav.jianguoyun.com/dav/"
+                required
               />
             </div>
-            <button type="button" class="ghost-btn files-refresh-btn" :disabled="filesLoading" @click="loadRemoteFiles">
-              <RefreshCw :size="14" :class="{ 'is-spin': filesLoading }" />
-              <span>刷新文件</span>
-            </button>
-          </div>
 
+            <div class="form-grid">
+              <div class="form-field">
+                <label for="jgy-username">坚果云账号（邮箱）<span class="req">*</span></label>
+                <input
+                  id="jgy-username"
+                  v-model="form.username"
+                  type="text"
+                  placeholder="例如：yourname@qq.com"
+                  autocomplete="username"
+                  required
+                />
+              </div>
+
+              <div class="form-field">
+                <div class="label-with-help">
+                  <label for="jgy-app-password">
+                    第三方应用密码 <span class="req">*</span>
+                    <span v-if="status?.hasAppPassword" class="saved-tag">已保存</span>
+                  </label>
+                  <HelpButton
+                    size="sm"
+                    label="查看坚果云第三方应用密码获取教程"
+                    title="如何获取坚果云第三方应用密码"
+                    @click="showGuideModal = true"
+                  />
+                </div>
+                <div class="secret-row">
+                  <input
+                    id="jgy-app-password"
+                    v-model="form.appPassword"
+                    :type="showPassword ? 'text' : 'password'"
+                    :placeholder="status?.hasAppPassword ? '已保存，留空表示沿用现有密码' : '填写在坚果云安全选项生成的应用密码'"
+                    autocomplete="new-password"
+                  />
+                  <button type="button" class="eye-btn" @click="showPassword = !showPassword">
+                    <EyeOff v-if="showPassword" :size="15" />
+                    <Eye v-else :size="15" />
+                    <span>{{ showPassword ? '隐藏' : '显示' }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="jgy-base-path">同步工作目录</label>
+              <input
+                id="jgy-base-path"
+                v-model="form.basePath"
+                type="text"
+                placeholder="/我的坚果云/knowledge-interview"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="action-bar">
+              <button type="submit" class="primary-btn" :disabled="saving || testing">
+                <LoaderCircle v-if="saving" :size="16" class="is-spin" />
+                <Save v-else :size="16" />
+                <span>{{ saving ? '正在验证并保存…' : status?.connected ? '验证并更新配置' : '验证并保存连接' }}</span>
+              </button>
+              <button type="button" class="secondary-btn" :disabled="testing || saving" @click="handleTestConnection">
+                <LoaderCircle v-if="testing" :size="16" class="is-spin" />
+                <Plug v-else :size="16" />
+                <span>{{ testing ? '正在测试连接…' : '仅测试连接' }}</span>
+              </button>
+              <template v-if="status?.connected">
+                <button
+                  v-if="!confirmDisconnect"
+                  type="button"
+                  class="danger-ghost-btn"
+                  @click="confirmDisconnect = true"
+                >
+                  <Unlink :size="16" />
+                  <span>断开连接</span>
+                </button>
+                <div v-else class="confirm-box">
+                  <span>确认清除已保存的坚果云凭据？</span>
+                  <button type="button" class="danger-btn" :disabled="disconnecting" @click="handleDisconnect">
+                    {{ disconnecting ? '处理中…' : '确认断开' }}
+                  </button>
+                  <button type="button" class="ghost-btn" :disabled="disconnecting" @click="confirmDisconnect = false">
+                    取消
+                  </button>
+                </div>
+              </template>
+            </div>
+          </form>
+        </template>
+      </div>
+
+      <aside v-if="status?.connected" class="jgy-card jgy-files-card" aria-label="同步工作目录文件">
+        <header class="files-head">
+          <div class="files-title-group">
+            <span class="files-badge" aria-hidden="true">
+              <FolderOpen :size="18" />
+            </span>
+            <div class="files-title-meta">
+              <div class="files-title-row">
+                <h2>工作目录文件</h2>
+                <span v-if="directoryListing?.exists" class="files-count">
+                  {{ directoryListing.files.length }} 个文件
+                </span>
+                <span v-if="directoryListing?.truncated" class="warn-tag">仅展示部分</span>
+                <HelpButton
+                  size="sm"
+                  label="查看工作目录文件说明"
+                  title="工作目录文件说明"
+                  @click="showFilesHelpModal = true"
+                />
+              </div>
+              <div class="files-dir-path mono">{{ status.basePath }}</div>
+            </div>
+          </div>
+          <button type="button" class="ghost-btn files-refresh-btn" :disabled="filesLoading" @click="loadRemoteFiles">
+            <RefreshCw :size="14" :class="{ 'is-spin': filesLoading }" />
+            <span>刷新文件</span>
+          </button>
+        </header>
+
+        <div class="files-body">
           <div v-if="filesError" class="banner is-error files-banner" role="alert">
             <AlertCircle :size="16" />
             <span>{{ filesError }}</span>
@@ -365,10 +486,12 @@ onMounted(() => {
             <span>正在读取工作目录文件…</span>
           </div>
           <div v-else-if="directoryListing && !directoryListing.exists" class="files-state">
-            同步工作目录尚未创建
+            <FolderOpen :size="20" class="state-icon" />
+            <span>同步工作目录尚未创建</span>
           </div>
           <div v-else-if="directoryListing && directoryListing.files.length === 0" class="files-state">
-            当前工作目录暂无文件
+            <FolderOpen :size="20" class="state-icon" />
+            <span>当前工作目录暂无文件</span>
           </div>
           <div v-else-if="directoryListing && directoryListing.files.length" class="files-table-wrap">
             <table class="files-table">
@@ -396,117 +519,8 @@ onMounted(() => {
               </tbody>
             </table>
           </div>
-        </section>
-        <div v-if="checkResult && checkResult.rootEntries.length" class="entries-box">
-          <div class="entries-head">
-            <FolderCheck :size="16" />
-            <span>检测到坚果云根目录条目（{{ checkResult.rootEntries.length }} 项）</span>
-          </div>
-          <div class="entries-chips">
-            <span v-for="item in checkResult.rootEntries" :key="item" class="entry-chip">{{ item }}</span>
-          </div>
         </div>
-
-        <form class="config-form" @submit.prevent="handleSaveAndConnect">
-          <div class="form-field">
-            <label for="jgy-server-url">WebDAV 服务器地址 <span class="req">*</span></label>
-            <input
-              id="jgy-server-url"
-              v-model="form.serverUrl"
-              type="url"
-              placeholder="https://dav.jianguoyun.com/dav/"
-              required
-            />
-          </div>
-
-          <div class="form-grid">
-            <div class="form-field">
-              <label for="jgy-username">坚果云账号（邮箱）<span class="req">*</span></label>
-              <input
-                id="jgy-username"
-                v-model="form.username"
-                type="text"
-                placeholder="例如：yourname@qq.com"
-                autocomplete="username"
-                required
-              />
-            </div>
-
-            <div class="form-field">
-              <div class="label-with-help">
-                <label for="jgy-app-password">
-                  第三方应用密码 <span class="req">*</span>
-                  <span v-if="status?.hasAppPassword" class="saved-tag">已保存</span>
-                </label>
-                <HelpButton
-                  size="sm"
-                  label="查看坚果云第三方应用密码获取教程"
-                  title="如何获取坚果云第三方应用密码"
-                  @click="showGuideModal = true"
-                />
-              </div>
-              <div class="secret-row">
-                <input
-                  id="jgy-app-password"
-                  v-model="form.appPassword"
-                  :type="showPassword ? 'text' : 'password'"
-                  :placeholder="status?.hasAppPassword ? '已保存，留空表示沿用现有密码' : '填写在坚果云安全选项生成的应用密码'"
-                  autocomplete="new-password"
-                />
-                <button type="button" class="eye-btn" @click="showPassword = !showPassword">
-                  <EyeOff v-if="showPassword" :size="15" />
-                  <Eye v-else :size="15" />
-                  <span>{{ showPassword ? '隐藏' : '显示' }}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="form-field">
-            <label for="jgy-base-path">同步工作目录</label>
-            <input
-              id="jgy-base-path"
-              v-model="form.basePath"
-              type="text"
-              placeholder="/我的坚果云/knowledge-interview"
-              autocomplete="off"
-            />
-          </div>
-
-          <div class="action-bar">
-            <button type="submit" class="primary-btn" :disabled="saving || testing">
-              <LoaderCircle v-if="saving" :size="16" class="is-spin" />
-              <Save v-else :size="16" />
-              <span>{{ saving ? '正在验证并保存…' : status?.connected ? '验证并更新配置' : '验证并保存连接' }}</span>
-            </button>
-            <button type="button" class="secondary-btn" :disabled="testing || saving" @click="handleTestConnection">
-              <LoaderCircle v-if="testing" :size="16" class="is-spin" />
-              <Plug v-else :size="16" />
-              <span>{{ testing ? '正在测试连接…' : '仅测试连接' }}</span>
-            </button>
-            <template v-if="status?.connected">
-              <button
-                v-if="!confirmDisconnect"
-                type="button"
-                class="danger-ghost-btn"
-                @click="confirmDisconnect = true"
-              >
-                <Unlink :size="16" />
-                <span>断开连接</span>
-              </button>
-              <div v-else class="confirm-box">
-                <span>确认清除已保存的坚果云凭据？</span>
-                <button type="button" class="danger-btn" :disabled="disconnecting" @click="handleDisconnect">
-                  {{ disconnecting ? '处理中…' : '确认断开' }}
-                </button>
-                <button type="button" class="ghost-btn" :disabled="disconnecting" @click="confirmDisconnect = false">
-                  取消
-                </button>
-              </div>
-            </template>
-          </div>
-        </form>
-      </template>
+      </aside>
     </div>
 
     <HelpModal
@@ -566,52 +580,67 @@ onMounted(() => {
         <li>仅以只读方式展示当前已绑定同步工作目录（含 <code>backups/database</code> 等子目录）内的文件元数据，按更新时间倒序排列。</li>
         <li>接口不会返回或回显任何第三方应用密码与认证凭据。</li>
         <li>为避免触发坚果云 WebDAV 限流，最多递归 5 层子目录、查询 30 个目录、展示 500 个文件；超出时会显示「仅展示部分」标记。</li>
-        <li>若目录读取失败（如应用密码失效或限流），不影响上方账号状态展示与下方配置表单保存。</li>
+        <li>若目录读取失败（如应用密码失效或限流），不影响账号状态展示与配置表单保存。</li>
       </ul>
       <template #footer>
         <button type="button" class="primary-btn" @click="showFilesHelpModal = false">我知道了</button>
       </template>
-    </HelpModal>  </section>
+    </HelpModal>
+  </section>
 </template>
 
 <style scoped>
 .jgy-page {
-  display: flex;
+  width: 100%;
+  padding: 6px 0 24px;
+}
+
+.jgy-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 720px);
   justify-content: center;
-  padding: 16px 0 28px;
+  gap: 18px;
+  width: 100%;
+}
+
+.jgy-layout.has-files {
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  justify-content: stretch;
+  align-items: stretch;
 }
 
 .jgy-card {
   width: 100%;
-  max-width: 760px;
+  min-width: 0;
   background: #ffffff;
   border: 1px solid #dbe5f3;
   border-radius: 16px;
-  padding: 24px;
+  padding: 20px;
   box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 
 .card-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .head-title {
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
 .brand-badge {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -627,29 +656,23 @@ onMounted(() => {
 .title-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 h1 {
   margin: 0;
-  font-size: 21px;
+  font-size: 18.5px;
+  line-height: 1.3;
   color: #0f172a;
-}
-
-.subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: #64748b;
 }
 
 .status-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 10px;
+  padding: 2px 9px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   background: #f1f5f9;
   color: #475569;
@@ -659,11 +682,19 @@ h1 {
   color: #166534;
 }
 
+.head-refresh-btn {
+  margin-left: auto;
+  min-height: 34px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
 .banner {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 11px 14px;
+  padding: 10px 13px;
   border-radius: 10px;
   font-size: 13px;
   line-height: 1.55;
@@ -696,41 +727,45 @@ h1 {
 .account-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 8px;
 }
 
 .info-item {
   background: #f8fafd;
   border: 1px solid #e6edf7;
-  border-radius: 12px;
-  padding: 12px 14px;
+  border-radius: 10px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  min-width: 0;
 }
 .info-label {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #64748b;
 }
 .info-value {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: #0f172a;
-  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+.info-value.mono,
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .info-value.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .entries-box {
   background: #f8fafd;
   border: 1px solid #e6edf7;
-  border-radius: 12px;
-  padding: 12px 14px;
+  border-radius: 10px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 .entries-head {
   display: inline-flex;
@@ -743,10 +778,10 @@ h1 {
 .entries-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 6px;
 }
 .entry-chip {
-  padding: 3px 10px;
+  padding: 2px 9px;
   border-radius: 999px;
   background: #eef4ff;
   color: #1d4ed8;
@@ -757,11 +792,11 @@ h1 {
 .config-form {
   border: 1px solid #dbe5f3;
   border-radius: 12px;
-  padding: 18px;
+  padding: 15px;
   background: #f8fafd;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .form-grid {
@@ -770,10 +805,15 @@ h1 {
   gap: 12px;
 }
 
+.jgy-layout.has-files .form-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .form-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .form-field label {
@@ -786,9 +826,10 @@ h1 {
 }
 
 .label-with-help {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .req {
@@ -804,70 +845,60 @@ h1 {
   font-weight: 600;
 }
 
-.form-field input[type='text'],
-.form-field input[type='password'],
-.form-field input[type='url'] {
+.form-field input {
   width: 100%;
-  box-sizing: border-box;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 11px;
   border: 1px solid #cbd5e1;
-  border-radius: 9px;
-  padding: 9px 11px;
+  border-radius: 10px;
   background: #ffffff;
+  color: #0f172a;
   font: inherit;
   font-size: 13.5px;
-  color: #0f172a;
   outline: none;
   transition: border-color 0.18s, box-shadow 0.18s;
 }
 .form-field input:focus {
   border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 
 .secret-row {
   display: flex;
   align-items: stretch;
-  border: 1px solid #cbd5e1;
-  border-radius: 9px;
-  overflow: hidden;
-  background: #ffffff;
-}
-.secret-row:focus-within {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  gap: 8px;
 }
 .secret-row input {
-  border: none !important;
-  box-shadow: none !important;
-  border-radius: 0 !important;
   flex: 1;
-  min-width: 0;
 }
+
 .eye-btn {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: none;
-  border-left: 1px solid #e2e8f0;
-  background: #f4f7fc;
+  padding: 0 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
   color: #2563eb;
-  padding: 0 12px;
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  white-space: nowrap;
 }
 .eye-btn:hover {
-  background: #e8f0fe;
+  background: #eef4ff;
+  border-color: #93c5fd;
 }
 
 .action-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding-top: 4px;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding-top: 2px;
 }
 
 .confirm-box {
@@ -891,12 +922,12 @@ h1 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 38px;
-  padding: 8px 14px;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 13px;
   border-radius: 10px;
   font: inherit;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.18s, border-color 0.18s, box-shadow 0.18s;
@@ -947,9 +978,9 @@ h1 {
   border: none;
   background: #dc2626;
   color: #ffffff;
-  min-height: 32px;
-  padding: 5px 12px;
-  font-size: 13px;
+  min-height: 30px;
+  padding: 5px 11px;
+  font-size: 12.5px;
 }
 .danger-btn:not(:disabled):hover {
   background: #b91c1c;
@@ -960,28 +991,185 @@ button:disabled {
   cursor: not-allowed;
 }
 
-.note-box {
+.jgy-files-card {
+  gap: 14px;
+}
+.files-head {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 11px 13px;
-  border-radius: 10px;
-  background: #f4f7fc;
-  color: #64748b;
-  font-size: 12px;
-  line-height: 1.65;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
-.note-box svg {
+.files-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.files-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  margin-top: 2px;
-  color: #647da2;
+  background: #eef4ff;
+  color: #2563eb;
 }
-.note-box code {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: #e2e8f0;
+.files-title-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.files-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
   color: #0f172a;
+}
+.files-title-row h2 {
+  margin: 0;
+  font-size: 16.5px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.files-dir-path {
+  font-size: 12px;
+  color: #64748b;
+  overflow-wrap: anywhere;
+}
+.files-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
   font-size: 11.5px;
+  font-weight: 600;
+}
+.warn-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.files-refresh-btn {
+  margin-left: auto;
+  min-height: 34px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.files-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.files-banner {
+  margin: 0;
+}
+.files-state {
+  flex: 1;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 14px;
+  border-radius: 12px;
+  background: #f8fafd;
+  border: 1px dashed #cbd5e1;
+  color: #64748b;
+  font-size: 13px;
+}
+.state-icon {
+  color: #94a3b8;
+}
+.files-table-wrap {
+  flex: 1;
+  min-height: 0;
+  max-height: 460px;
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+.files-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.files-table th,
+.files-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: top;
+}
+.files-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.files-table tbody tr:hover {
+  background: #f8fbff;
+}
+.files-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f8fafc;
+  box-shadow: inset 0 -1px 0 #e2e8f0;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cell-name {
+  min-width: 180px;
+}
+.file-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #0f172a;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.file-icon {
+  flex-shrink: 0;
+  color: #2563eb;
+}
+.file-path {
+  margin-top: 2px;
+  padding-left: 22px;
+  font-size: 11.5px;
+  color: #64748b;
+  overflow-wrap: anywhere;
+}
+.files-table .col-size {
+  width: 88px;
+  text-align: right;
+  white-space: nowrap;
+  color: #334155;
+}
+.col-time {
+  width: 150px;
+  white-space: nowrap;
+  color: #475569;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 .guide-intro {
@@ -1042,152 +1230,6 @@ button:disabled {
   }
 }
 
-@media (max-width: 640px) {
-  .jgy-card {
-    padding: 18px 16px;
-  }
-  .account-grid,
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .is-spin {
-    animation: none;
-  }
-}
-
-.files-section {
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  padding: 16px;
-  background: #f8fafd;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.files-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.files-title-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  color: #0f172a;
-}
-.files-title-group h2 {
-  margin: 0;
-  font-size: 14.5px;
-  font-weight: 600;
-}
-.files-count {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: #e2e8f0;
-  color: #334155;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.warn-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.files-refresh-btn {
-  padding: 6px 11px;
-  font-size: 12.5px;
-}
-.files-banner {
-  margin: 0;
-}
-.files-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 20px 12px;
-  border-radius: 10px;
-  background: #ffffff;
-  border: 1px dashed #cbd5e1;
-  color: #64748b;
-  font-size: 13px;
-}
-.files-table-wrap {
-  overflow-x: auto;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-}
-.files-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.files-table th,
-.files-table td {
-  padding: 10px 12px;
-  text-align: left;
-  border-bottom: 1px solid #f1f5f9;
-  vertical-align: top;
-}
-.files-table tbody tr:last-child td {
-  border-bottom: none;
-}
-.files-table thead th {
-  background: #f8fafc;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.cell-name {
-  min-width: 200px;
-}
-.file-name-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #0f172a;
-  font-weight: 500;
-  word-break: break-all;
-}
-.file-icon {
-  flex-shrink: 0;
-  color: #2563eb;
-}
-.file-path {
-  margin-top: 2px;
-  padding-left: 22px;
-  font-size: 11.5px;
-  color: #64748b;
-  word-break: break-all;
-}
-.files-table .col-size {
-  width: 96px;
-  text-align: right;
-  white-space: nowrap;
-  color: #334155;
-}
-.col-time {
-  width: 162px;
-  white-space: nowrap;
-  color: #475569;
-}
-.tabular {
-  font-variant-numeric: tabular-nums;
-}
 .info-help-list {
   margin: 0;
   padding-left: 18px;
@@ -1200,5 +1242,36 @@ button:disabled {
 .info-help-list code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
+}
+
+@media (max-width: 960px) {
+  .jgy-layout.has-files {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .jgy-layout.has-files .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .files-state {
+    min-height: 150px;
+  }
+  .files-table-wrap {
+    max-height: 420px;
+  }
+}
+
+@media (max-width: 640px) {
+  .jgy-card {
+    padding: 16px;
+  }
+  .account-grid,
+  .form-grid,
+  .jgy-layout.has-files .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-spin {
+    animation: none;
+  }
 }
 </style>
