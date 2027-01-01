@@ -6,7 +6,6 @@ on:
     paths:
       - 'backend/**'
       - 'frontend/**'
-      - 'ops/skywalking/**'
       - '.github/scripts/deploy-remote.sh'
       - '.github/scripts/build-and-deploy-local.sh'
       - '.github/workflows/deploy.yml'
