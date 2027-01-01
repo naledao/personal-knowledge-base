@@ -6,8 +6,8 @@
 
 1. GitHub Runner 仅检出 `.github/scripts/build-and-deploy-local.sh`，通过 SSH 下发并在目标机本地执行。
 2. 目标机经代理（默认 `http://127.0.0.1:7897`）拉取目标提交至 `/root/service/<repo>/src`。
-3. 构建 Vue 前端（默认 `VITE_BASE_PATH=/pkb/`），再通过 Maven 将 `frontend/dist` 打入 Spring Boot JAR。
-4. 调用 `.github/scripts/deploy-remote.sh` 替换 `/root/service/<repo>/app.jar` 并重启服务；健康检查失败时自动回滚至 `app.jar.previous`。
+3. 构建 Vue 前端（默认 `VITE_BASE_PATH=/pkb/`），再通过 GraalVM 25 与 Maven `native` profile 将前后端打入 ARM64 原生二进制（`backend/target/backend`）。
+4. 调用 `.github/scripts/deploy-remote.sh` 替换 `/root/service/<repo>/app-native`（及同目录配套的 `*.so`）并重启服务；健康检查失败时自动回滚至 `app-native.previous`。
 
 ## systemd 集成
 
@@ -31,5 +31,5 @@
 ## 服务器目录
 
 - 环境配置：`/root/service/<repo>/.env`（权限建议 `600`，不会被 CI 覆盖）
-- 部署产物：`/root/service/<repo>/app.jar`（上一版本 `app.jar.previous`）
+- 部署产物：`/root/service/<repo>/app-native`（上一版本 `app-native.previous`，以及同目录 `lib*.so`）
 - 运行日志：`/root/service/<repo>/app.log`

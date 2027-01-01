@@ -9,39 +9,29 @@ if [[ ! "$repo" =~ ^[A-Za-z0-9._-]+$ ]] || [[ ! "$port" =~ ^[0-9]+$ ]] || (( 10#
 fi
 
 dir="/root/service/$repo"
-jar="$dir/app.jar"
+bin="$dir/app-native"
 pidfile="$dir/app.pid"
 logfile="$dir/app.log"
 
-# JVM 资源限制：初始堆 64m、最大堆 256m、线程栈 256k、串行 GC，并限制代码缓存与元空间。
-# EnableJVMCI 是实验参数，必须先解锁；关闭 JVMCI 后使用标准 C2 编译器。
-jvm_opts=(
-  -Xms64m
-  -Xmx256m
-  -Xss256k
-  -XX:+UseSerialGC
-  -XX:ReservedCodeCacheSize=64m
-  -XX:MaxMetaspaceSize=128m
-  -XX:+UnlockExperimentalVMOptions
-  -XX:-EnableJVMCI
+# 原生二进制运行参数：限制堆上限与 Tomcat 工作线程数。
+native_opts=(
+  -Xmx192m
 )
-# 应用启动参数：限制 Tomcat 工作线程数量。
 app_opts=(
   --server.tomcat.threads.max=10
   --server.tomcat.threads.min-spare=2
 )
 
-java_bin="$(command -v java || true)"
-if [[ -z "$java_bin" ]] || ! command -v nohup >/dev/null || ! command -v curl >/dev/null; then
-  echo '服务器必须安装 Java 17+、nohup 和 curl' >&2
+if ! command -v nohup >/dev/null || ! command -v curl >/dev/null; then
+  echo '服务器必须安装 nohup 和 curl' >&2
   exit 1
 fi
 if [[ ! -f "$dir/.env" ]]; then
   echo "缺少服务器环境配置：$dir/.env" >&2
   exit 1
 fi
-if [[ ! -s "$jar.next" ]]; then
-  echo '上传的 JAR 不存在或为空' >&2
+if [[ ! -s "$bin.next" ]]; then
+  echo '待部署的原生二进制不存在或为空' >&2
   exit 1
 fi
 
@@ -52,7 +42,7 @@ if command -v systemctl >/dev/null 2>&1 && [[ -f "/etc/systemd/system/$systemd_u
   use_systemd=true
 fi
 
-# 仅管理 PID 文件记录且命令行确实包含当前应用 JAR 的进程，避免误杀其他 Java 服务。
+# 仅管理 PID 文件记录且命令行确实包含当前应用二进制的进程，避免误杀其他服务。
 managed_pid() {
   local pid cmdline
   if [[ "$use_systemd" == true ]]; then
@@ -68,7 +58,7 @@ managed_pid() {
   kill -0 "$pid" 2>/dev/null || return 0
   [[ -r "/proc/$pid/cmdline" ]] || return 0
   cmdline="$(tr '\0' ' ' < "/proc/$pid/cmdline")"
-  if [[ "$cmdline" == *"$jar"* ]]; then
+  if [[ "$cmdline" == *"$bin"* ]]; then
     printf '%s\n' "$pid"
   fi
 }
@@ -100,9 +90,8 @@ start_app() {
     printf '%s\n' "${pid:-0}" > "$pidfile"
     return 0
   fi
-  # 关闭标准输入并重定向输出，确保 SSH 会话结束后 Java 进程继续运行。
   cd "$dir"
-  nohup "$java_bin" "${jvm_opts[@]}" -jar "$jar" "--server.port=$port" "${app_opts[@]}" </dev/null >>"$logfile" 2>&1 &
+  nohup "$bin" "${native_opts[@]}" "--server.port=$port" "${app_opts[@]}" </dev/null >>"$logfile" 2>&1 &
   printf '%s\n' "$!" > "$pidfile"
 }
 
@@ -116,32 +105,42 @@ check_health() {
         return 0
       fi
     fi
-    sleep 2
+    sleep 1
   done
   return 1
 }
 
-# 替换之前先备份，并停止旧版本，避免覆盖正在运行的 JAR。
-if [[ -f "$jar" ]]; then
-  cp -f "$jar" "$jar.previous"
+# 替换之前先备份，并停止旧版本，避免覆盖正在运行的可执行文件（ETXTBSY）。
+if [[ -f "$bin" ]]; then
+  cp -f "$bin" "$bin.previous"
 fi
 old_pid="$(managed_pid)"
 stop_app "$old_pid"
 rm -f "$pidfile"
-mv -f "$jar.next" "$jar"
+mv -f "$bin.next" "$bin"
+chmod 755 "$bin"
+if [[ -d "$dir/native-libs.next" ]]; then
+  shopt -s nullglob
+  for lib in "$dir/native-libs.next/"*.so; do
+    cp -f -- "$lib" "$dir/"
+  done
+  shopt -u nullglob
+  rm -rf "$dir/native-libs.next"
+fi
 start_app
 new_pid="$(cat "$pidfile")"
 
 if check_health "$new_pid"; then
-  echo "部署成功：$repo，PID：$new_pid，目录：$dir"
+  echo "部署成功：$repo（原生二进制），PID：$new_pid，目录：$dir"
   exit 0
 fi
 
 echo '新版本健康检查失败，尝试回滚' >&2
 stop_app "$(managed_pid)"
 rm -f "$pidfile"
-if [[ -f "$jar.previous" ]]; then
-  cp -f "$jar.previous" "$jar"
+if [[ -f "$bin.previous" ]]; then
+  cp -f "$bin.previous" "$bin"
+  chmod 755 "$bin"
   start_app
   rollback_pid="$(cat "$pidfile")"
   if check_health "$rollback_pid"; then

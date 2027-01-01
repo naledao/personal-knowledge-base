@@ -28,6 +28,7 @@
 	</scm>
 	<properties>
 		<java.version>17</java.version>
+		<native.build.opt>-Os</native.build.opt>
 	</properties>
 	<dependencyManagement>
 		<dependencies>
@@ -158,5 +159,29 @@
 			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<profile>
+			<id>native</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.graalvm.buildtools</groupId>
+						<artifactId>native-maven-plugin</artifactId>
+						<configuration>
+							<imageName>backend</imageName>
+							<buildArgs>
+								<buildArg>${native.build.opt}</buildArg>
+								<buildArg>-H:+AddAllCharsets</buildArg>
+								<buildArg>--enable-url-protocols=http,https</buildArg>
+								<buildArg>-J-Xmx5g</buildArg>
+								<buildArg>-H:+ReportExceptionStackTraces</buildArg>
+							</buildArgs>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>
